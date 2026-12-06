@@ -1,0 +1,12 @@
+# BriefReady v2 - AI & NLP Requirement Intelligence Engine
+pydantic>=2.6,<3
+spacy>=3.7,<4
+rapidfuzz>=3.6,<4
+google-genai>=1.0
+python-dotenv>=1.0
+
+# One-time model download (not installable via pip name):
+#   python -m spacy download en_core_web_sm
+
+# Dev / test
+pytest>=8.0

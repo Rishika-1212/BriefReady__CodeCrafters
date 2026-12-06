@@ -1,0 +1,13 @@
+# --- API ---
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pydantic>=2.7
+pydantic-settings>=2.3
+# --- Data / integrations ---
+supabase>=2.5          # admin client (Auth admin lookups); SUPABASE_SECRET_KEY
+asyncpg>=0.29          # transactional queries, pgvector, jobs queue
+httpx>=0.27
+PyJWT[crypto]>=2.8     # Supabase JWT verification (HS256 secret or JWKS RS256/ES256)
+# --- Tests ---
+pytest>=8
+pytest-asyncio>=0.23

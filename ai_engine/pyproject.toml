@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "briefready-ai"
+version = "2.0.0"
+description = "BriefReady v2 AI & NLP Requirement Intelligence Engine"
+requires-python = ">=3.10"
+dependencies = [
+    "pydantic>=2.6,<3",
+    "spacy>=3.7,<4",
+    "rapidfuzz>=3.6,<4",
+    "google-genai>=1.0",
+    "python-dotenv>=1.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["briefready_ai*"]
