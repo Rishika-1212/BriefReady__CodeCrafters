@@ -1,21 +1,55 @@
 import { useSyncExternalStore } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { FolderOpen, Gavel, LayoutTemplate, LogOut, MessagesSquare, Plus, Settings, Ticket, Users } from 'lucide-react';
+import {
+  Briefcase,
+  FolderOpen,
+  Gavel,
+  LayoutDashboard,
+  LayoutTemplate,
+  LogOut,
+  MessagesSquare,
+  Plus,
+  Settings,
+  Ticket,
+  Users,
+  type LucideIcon,
+} from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { getApiMode, subscribeApiMode } from '../../lib/api';
+import { ROLE_HOME, canAccessPath, roleLabel } from '../../lib/roleConfig';
 import { cn } from '../../lib/utils';
 import type { Role } from '../../types';
 import { Avatar, Segmented } from '../ui/primitives';
 import { LeafLogo, SprigArt } from '../Illustrations';
 
-const NAV = [
-  { to: '/projects', label: 'My Projects', icon: FolderOpen },
-  { to: '/tickets', label: 'Tickets & Marketplace', icon: Ticket },
-  { to: '/search', label: 'Find Freelancers', icon: Users },
-  { to: '/servers', label: 'Project Servers', icon: MessagesSquare },
-  { to: '/templates', label: 'Templates', icon: LayoutTemplate },
-  { to: '/settings', label: 'Settings', icon: Settings },
-];
+interface NavItem {
+  to: string;
+  label: string;
+  icon: LucideIcon;
+  end?: boolean;
+}
+
+const NAV_BY_ROLE: Record<Role, NavItem[]> = {
+  client: [
+    { to: '/', label: 'Overview', icon: LayoutDashboard, end: true },
+    { to: '/projects', label: 'My Projects', icon: FolderOpen },
+    { to: '/tickets', label: 'My Tickets', icon: Ticket },
+    { to: '/search', label: 'Find Freelancers', icon: Users },
+    { to: '/servers', label: 'Project Servers', icon: MessagesSquare },
+    { to: '/templates', label: 'Templates', icon: LayoutTemplate },
+    { to: '/settings', label: 'Settings', icon: Settings },
+  ],
+  freelancer: [
+    { to: '/', label: 'Workspace', icon: Briefcase, end: true },
+    { to: '/tickets', label: 'Open Briefs & Jobs', icon: Ticket },
+    { to: '/servers', label: 'Active Servers', icon: MessagesSquare },
+    { to: '/settings', label: 'Settings', icon: Settings },
+  ],
+  admin: [
+    { to: '/admin/disputes', label: 'Admin Disputes', icon: Gavel },
+    { to: '/settings', label: 'Settings', icon: Settings },
+  ],
+};
 
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { user, viewRole, setViewRole, signOut } = useAuth();
@@ -23,14 +57,13 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const location = useLocation();
   const mode = useSyncExternalStore(subscribeApiMode, getApiMode, getApiMode);
 
-  const roleLabel = viewRole === 'admin' ? 'Admin' : viewRole === 'client' ? 'Client' : 'Freelancer';
+  const navItems = NAV_BY_ROLE[viewRole] ?? NAV_BY_ROLE.client;
+  const activeRoleLabel = roleLabel(viewRole);
 
   const handleRoleChange = (nextRole: Role) => {
     setViewRole(nextRole);
-    if (nextRole === 'admin') {
-      navigate('/admin/disputes');
-    } else if (location.pathname.startsWith('/admin')) {
-      navigate('/');
+    if (nextRole === 'admin' || !canAccessPath(nextRole, location.pathname)) {
+      navigate(ROLE_HOME[nextRole], { replace: true });
     }
     onNavigate?.();
   };
@@ -43,23 +76,48 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       </div>
 
       <div className="px-4">
-        <button
-          onClick={() => {
-            navigate('/', { state: { fresh: Date.now() } });
-            onNavigate?.();
-          }}
-          className="flex h-11 w-full items-center gap-3 rounded-xl bg-forest px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-forest-dark"
-        >
-          <Plus className="h-4 w-4" strokeWidth={2.4} />
-          New Analysis
-        </button>
+        {viewRole === 'client' ? (
+          <button
+            onClick={() => {
+              navigate('/', { state: { fresh: Date.now() } });
+              onNavigate?.();
+            }}
+            className="flex h-11 w-full items-center gap-3 rounded-xl bg-forest px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-forest-dark"
+          >
+            <Plus className="h-4 w-4" strokeWidth={2.4} />
+            New Analysis
+          </button>
+        ) : viewRole === 'freelancer' ? (
+          <button
+            onClick={() => {
+              navigate('/tickets');
+              onNavigate?.();
+            }}
+            className="flex h-11 w-full items-center gap-3 rounded-xl bg-forest px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-forest-dark"
+          >
+            <Ticket className="h-4 w-4" strokeWidth={2.2} />
+            Browse Open Briefs
+          </button>
+        ) : (
+          <button
+            onClick={() => {
+              navigate('/admin/disputes');
+              onNavigate?.();
+            }}
+            className="flex h-11 w-full items-center gap-3 rounded-xl bg-forest px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-forest-dark"
+          >
+            <Gavel className="h-4 w-4" strokeWidth={2.2} />
+            Dispute Queue
+          </button>
+        )}
       </div>
 
       <nav className="mt-6 flex-1 space-y-1 px-4" aria-label="Primary">
-        {NAV.map(({ to, label, icon: Icon }) => (
+        {navItems.map(({ to, label, icon: Icon, end }) => (
           <NavLink
             key={to}
             to={to}
+            end={end}
             onClick={onNavigate}
             className={({ isActive }) =>
               cn(
@@ -72,21 +130,6 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             {label}
           </NavLink>
         ))}
-        {(user?.role === 'admin' || viewRole === 'admin') && (
-          <NavLink
-            to="/admin/disputes"
-            onClick={onNavigate}
-            className={({ isActive }) =>
-              cn(
-                'flex h-10 items-center gap-3.5 rounded-xl px-3 text-sm transition-colors',
-                isActive ? 'bg-forest-mist font-semibold text-forest' : 'font-medium text-muted hover:bg-black/[.04] hover:text-ink',
-              )
-            }
-          >
-            <Gavel className="h-[18px] w-[18px]" strokeWidth={1.8} />
-            Admin Disputes
-          </NavLink>
-        )}
       </nav>
 
       <div className="px-4 pb-4">
@@ -126,7 +169,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold text-ink">{user?.name ?? 'Guest'}</p>
             <p className="truncate text-xs text-muted">
-              {roleLabel}
+              {activeRoleLabel}
               {user?.isGuest ? ' · Guest' : ''}
             </p>
           </div>

@@ -3,6 +3,7 @@ import { Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Menu, Sparkles, UserCheck, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { getApiMode, subscribeApiMode } from '../../lib/api';
+import { ROLE_HOME, canAccessPath, roleLabel } from '../../lib/roleConfig';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { LeafLogo } from '../Illustrations';
 import { Button, Pill, Segmented, Spinner } from '../ui/primitives';
@@ -35,16 +36,17 @@ function AppShell() {
 
   useEffect(() => setOpen(false), [location.pathname]);
 
+  useEffect(() => {
+    if (!canAccessPath(viewRole, location.pathname)) {
+      navigate(ROLE_HOME[viewRole], { replace: true });
+    }
+  }, [viewRole, location.pathname, navigate]);
+
   const handleRoleChange = (nextRole: Role) => {
     setViewRole(nextRole);
-    if (nextRole === 'admin') {
-      toast.info('Switched preview to Admin dispute resolution view.');
-      navigate('/admin/disputes');
-    } else {
-      toast.info(`Switched preview role to ${nextRole === 'client' ? 'Client' : 'Freelancer'}.`);
-      if (location.pathname.startsWith('/admin')) {
-        navigate('/');
-      }
+    toast.info(`Switched view to ${roleLabel(nextRole)}.`);
+    if (nextRole === 'admin' || !canAccessPath(nextRole, location.pathname)) {
+      navigate(ROLE_HOME[nextRole], { replace: true });
     }
   };
 
@@ -114,7 +116,7 @@ function AppShell() {
 
       <main className="lg:pl-[240px]">
         <ErrorBoundary resetKey={`${location.pathname}:${viewRole}`}>
-          <Outlet />
+          <Outlet key={viewRole} />
         </ErrorBoundary>
       </main>
     </div>

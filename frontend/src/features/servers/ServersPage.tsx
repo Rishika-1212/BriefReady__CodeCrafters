@@ -106,7 +106,7 @@ function CreateChannelModal({ open, onClose, serverId, onCreated }: { open: bool
 export default function ServersPage() {
   const { serverId, channelId } = useParams();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, viewRole } = useAuth();
   const toast = useToast();
   const list = useAsync(() => api.servers.list(), []);
   const detail = useAsync<ProjectServer | null>(() => (serverId ? api.servers.get(serverId) : Promise.resolve(null)), [serverId]);
@@ -150,8 +150,12 @@ export default function ServersPage() {
         <EmptyState
           icon={<MessagesSquare className="h-5 w-5" />}
           title="No project servers yet"
-          body="A private server is created automatically when a client accepts a proposal. It holds the pinned brief, chat, files and milestones."
-          action={<Button onClick={() => navigate('/tickets')}>Go to tickets</Button>}
+          body={
+            viewRole === 'client'
+              ? 'A private server is created automatically when you accept a freelancer proposal. It holds the pinned brief, chat, files and milestones.'
+              : 'A private server opens here automatically once a client accepts your proposal. It holds the pinned brief, chat, deliverables and milestones.'
+          }
+          action={<Button onClick={() => navigate('/tickets')}>{viewRole === 'client' ? 'Go to my tickets' : 'Browse open briefs'}</Button>}
         />
       </div>
     );

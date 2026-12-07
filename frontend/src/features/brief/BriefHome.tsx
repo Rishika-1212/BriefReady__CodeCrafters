@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowRight, BarChart3, CheckCircle2, ChevronRight, Clock, FileText, PlayCircle, Sparkles, Zap } from 'lucide-react';
+import { ArrowRight, BarChart3, CheckCircle2, ChevronRight, Clock, FileText, LayoutTemplate, PlayCircle, Sparkles, Zap } from 'lucide-react';
 import { api } from '../../lib/api';
 import { countItems } from '../../lib/analysis';
 import { useAsync } from '../../lib/hooks';
@@ -122,16 +122,21 @@ export default function BriefHome() {
               />
               <p className="mt-2 text-xs text-muted-soft">e.g. Build a modern e-commerce website as soon as possible.</p>
               {error && <p className="mt-2 text-sm font-medium text-bad" role="alert">{error}</p>}
-              <div className="mt-3 flex items-center justify-between gap-3">
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
                 <span className={cn('text-xs', text.length > MAX_CHARS * 0.95 ? 'font-semibold text-bad' : 'text-muted-soft')}>
                   {text.length.toLocaleString('en-US')} / {MAX_CHARS.toLocaleString('en-US')} characters
                 </span>
-                <Button variant="butter" size="sm" icon={<Zap className="h-3.5 w-3.5" />} onClick={loadExample} disabled={busy}>
-                  Try Example
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="secondary" size="sm" icon={<LayoutTemplate className="h-3.5 w-3.5" />} onClick={() => navigate('/templates')} disabled={busy}>
+                    Create from Template
+                  </Button>
+                  <Button variant="butter" size="sm" icon={<Zap className="h-3.5 w-3.5" />} onClick={loadExample} disabled={busy}>
+                    Try Example
+                  </Button>
+                </div>
               </div>
               <Button size="lg" className="mt-4 w-full" loading={busy} onClick={() => void analyse()} iconRight={<ArrowRight className="h-4 w-4" />}>
-                {busy ? STAGES[stage] : 'Analyse Request'}
+                {busy ? STAGES[stage] : 'Post New Brief / Analyse Request'}
               </Button>
               {busy && (
                 <div className="mt-4 animate-pulse space-y-2.5 rounded-xl border border-[#E6DFCC] bg-white/75 p-4" aria-label="Analyzing brief skeleton">

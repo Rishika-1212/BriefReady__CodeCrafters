@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CalendarClock, Eye, MessagesSquare, Plus, Rocket, Search as SearchIcon, Sparkles, Ticket as TicketIcon, Users } from 'lucide-react';
+import { CalendarClock, Eye, LayoutTemplate, MessagesSquare, Plus, Rocket, Search as SearchIcon, Sparkles, Ticket as TicketIcon, Users } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../lib/api';
 import { SKILL_OPTIONS } from '../../lib/analysis';
@@ -15,9 +15,6 @@ import { TicketDetailDrawer } from './TicketDetailDrawer';
 
 export default function TicketsPage() {
   const { viewRole } = useAuth();
-  if (viewRole === 'admin') {
-    return <ClientTickets />;
-  }
   return viewRole === 'client' ? <ClientTickets /> : <FreelancerBoard />;
 }
 
@@ -50,7 +47,10 @@ function ClientTickets() {
           <h1 className="font-display text-[40px] font-semibold leading-tight text-forest">Your tickets</h1>
           <p className="mt-1 text-muted">Verified briefs you have turned into job posts. Review bids and hire.</p>
         </div>
-        <Button icon={<Plus className="h-4 w-4" />} onClick={() => navigate('/')}>New Analysis</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" icon={<LayoutTemplate className="h-4 w-4" />} onClick={() => navigate('/templates')}>Create from Template</Button>
+          <Button icon={<Plus className="h-4 w-4" />} onClick={() => navigate('/')}>Post New Brief</Button>
+        </div>
       </header>
 
       <div className="mt-6 space-y-3">
@@ -166,8 +166,8 @@ function FreelancerBoard() {
 
   return (
     <div className="mx-auto max-w-[1180px] px-5 pb-20 pt-8 sm:px-8">
-      <h1 className="font-display text-[40px] font-semibold leading-tight text-forest">Verified job board</h1>
-      <p className="mt-1 max-w-2xl text-muted">Every ticket here comes with a verified brief. See what is confirmed, unclear and missing before you bid.</p>
+      <h1 className="font-display text-[40px] font-semibold leading-tight text-forest">Open Briefs & Jobs</h1>
+      <p className="mt-1 max-w-2xl text-muted">Review confirmed scope, spot unclear TBC items before bidding, and draft scope-protected responses.</p>
 
       <Card className="mt-6 grid gap-3 p-4 md:grid-cols-[minmax(0,1.6fr)_repeat(3,minmax(0,1fr))_auto]">
         <div className="relative">

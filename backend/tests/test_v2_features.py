@@ -198,3 +198,38 @@ def test_health_reports_database_and_gemini_readiness(monkeypatch):
     assert body["database"] == "up"
     assert body["gemini"] in ("ready", "unconfigured")
     assert "ai_engine_mode" in body
+
+
+def test_qa_regressions_auth_search_currency_and_duration():
+    from app.core.ai_client import _brief_output_to_dict
+    from app.core.auth import _claim_email_verified
+    from app.modules.search.service import skill_overlap
+    from briefready_ai.preprocessor import preprocess
+    from briefready_ai.schemas import BriefOutput, ProjectArchetype, RequirementCategory, RequirementItem, RequirementStatus
+
+    # Spoofed user_metadata email_verified=True without email_confirmed_at must NOT pass JWT check
+    assert _claim_email_verified({"is_anonymous": False, "email_verified": True, "user_metadata": {"email_verified": True}}) is None
+    assert _claim_email_verified({"is_anonymous": False, "email_verified": False}) is False
+    assert _claim_email_verified({"is_anonymous": False, "email_confirmed_at": "2026-01-01T00:00:00Z"}) is True
+
+    # Case-insensitive skill overlap
+    assert skill_overlap(["react", "SvelteKit"], ["React", "FastAPI"]) == ["react"]
+
+    # Abbreviated durations ("3 wks"), Hindi currency ("35 hazar"), and Hinglish urgency ("jaldi")
+    pre = preprocess("Delivery in 3 wks, kharcha 35 hazar max, jaldi chahiye")
+    assert any(e.label == "DATE" and "3 wks" in e.text.lower() for e in pre.entities)
+    assert any(e.label == "MONEY" and "35 hazar" in e.text.lower() for e in pre.entities)
+    assert any(v.term == "ASAP" for v in pre.vague_flags)
+
+    # _brief_output_to_dict extracts "35 hazar" -> 35000.0
+    sample = BriefOutput(
+        source_text="App kharcha 35 hazar",
+        title="Kirana App",
+        summary="App",
+        archetype=ProjectArchetype.MOBILE_APP,
+        confirmed=[RequirementItem(id="c1", label="Budget", description="35k", category=RequirementCategory.BUDGET, status=RequirementStatus.CONFIRMED)],
+        entities=pre.entities,
+        readiness={"total_score": 30.0, "band": "not_ready", "categories": []},
+    )
+    doc = _brief_output_to_dict(sample)
+    assert doc["budget_min"] == 35000.0 and doc["budget_max"] == 35000.0

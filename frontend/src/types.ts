@@ -303,6 +303,7 @@ export interface ProjectServer {
   price: number;
   agreed_price?: number;
   brief_version?: number;
+  pending_scope_flags?: number;
   channels: Channel[];
   milestones: Milestone[];
   change_requests?: ChangeRequest[];

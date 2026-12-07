@@ -67,6 +67,8 @@ def _claim_email_verified(claims: dict[str, Any]) -> bool | None:
         return False
     if claims.get("email_confirmed_at"):
         return True
+    if claims.get("email_verified") is False:
+        return False
     return None
 
 

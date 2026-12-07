@@ -4,6 +4,7 @@ import { Database, LogOut, RefreshCw, UserRound } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { API_BASE_URL, getApiMode, subscribeApiMode } from '../../lib/api';
 import { resetMockData } from '../../lib/mockFallback';
+import { ROLE_HOME, canAccessPath } from '../../lib/roleConfig';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import { Avatar, Button, Card, Pill, Segmented } from '../../components/ui/primitives';
 import { useToast } from '../../components/ui/Toast';
@@ -49,8 +50,9 @@ export default function SettingsPage() {
               onChange={(r) => {
                 setViewRole(r);
                 toast.info(`Now viewing as ${r}.`);
-                if (r === 'admin') navigate('/admin/disputes');
-                else if (location.pathname.startsWith('/admin')) navigate('/');
+                if (r === 'admin' || !canAccessPath(r, location.pathname)) {
+                  navigate(ROLE_HOME[r], { replace: true });
+                }
               }}
               options={[
                 { value: 'client', label: 'Client' },
@@ -93,7 +95,7 @@ export default function SettingsPage() {
           onClick={() => {
             resetMockData();
             toast.success('Demo data restored.');
-            navigate('/');
+            navigate(ROLE_HOME[viewRole]);
           }}
         >
           Reset demo data

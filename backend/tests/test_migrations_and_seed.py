@@ -36,6 +36,7 @@ EXPECTED_MIGRATIONS = [
     "005_jobs_and_triggers.sql",
     "006_rls_policies.sql",
     "007_rpc_transactions.sql",
+    "008_storage_and_rls_hardening.sql",
 ]
 
 EXPECTED_TABLES = [
