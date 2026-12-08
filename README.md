@@ -60,7 +60,7 @@ Copy `.env.example` files and fill in your credentials:
 
 ### 4. Supabase Migrations & Synthetic Seed Data
 
-Apply migrations `001` through `007` in order, then generate/load the synthetic dataset (**200** freelancers, **600** past projects/briefs, **40** clients, **815** tickets, and **768**-d embeddings):
+Apply all numbered migrations (`001` through `009`) in order, then generate/load the synthetic dataset (**200** freelancers, **600** past projects/briefs, **40** clients, **815** tickets, and **768**-d embeddings):
 
 ```powershell
 # Regenerate supabase/seed.sql cleanly (optional — already checked in)

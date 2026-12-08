@@ -1,4 +1,5 @@
 import { mock } from './mockFallback';
+import { countItems } from './analysis';
 import { supabase } from './supabase';
 import type {
   Brief,
@@ -29,9 +30,16 @@ const _rawApiBase = (import.meta.env.VITE_API_URL ?? import.meta.env.VITE_API_BA
   .trim()
   .replace(/\/+$/, '');
 export const API_BASE_URL = _rawApiBase.replace(/\/api\/v1$/i, '');
+let guestDemoMode = false;
+
+export function setGuestDemoMode(enabled: boolean): void {
+  if (guestDemoMode === enabled) return;
+  guestDemoMode = enabled;
+  modeListeners.forEach((listener) => listener());
+}
 
 export function isMockMode(): boolean {
-  return !API_BASE_URL;
+  return !API_BASE_URL || guestDemoMode;
 }
 
 export function getApiMode(): 'demo' | 'live' {
@@ -126,6 +134,23 @@ function normalizeBriefItem(raw: Record<string, unknown>, idx: number, fallbackQ
   };
 }
 
+const NON_DELIVERABLE_KEYS = new Set([
+  'budget', 'deadline', 'milestones', 'must_vs_nice', 'target_audience', 'tech_constraints',
+  'success_criteria', 'decision_maker', 'post_launch_support', 'product_content', 'platform_choice',
+  'regions_currency',
+]);
+
+function normalizeDeliverables(raw: unknown, items: BriefItem[]): Brief['deliverables'] {
+  if (!Array.isArray(raw)) return [];
+  const byId = new Map(items.map((item) => [item.id, item]));
+  return (raw as Brief['deliverables']).filter((deliverable) => {
+    if (deliverable.is_change_request) return true;
+    const item = deliverable.source_item_id ? byId.get(deliverable.source_item_id) : undefined;
+    if (!item) return true;
+    return !NON_DELIVERABLE_KEYS.has(item.key.toLowerCase()) && !['budget', 'timeline'].includes(item.category.toLowerCase());
+  });
+}
+
 function normalizeBrief(raw: Record<string, unknown>): Brief {
   const questions = Array.isArray(raw.questions) ? (raw.questions as string[]) : [];
   const rawItems = Array.isArray(raw.items) ? (raw.items as Record<string, unknown>[]) : [];
@@ -133,7 +158,7 @@ function normalizeBrief(raw: Record<string, unknown>): Brief {
   return {
     ...(raw as unknown as Brief),
     items,
-    deliverables: Array.isArray(raw.deliverables) ? (raw.deliverables as Brief['deliverables']) : [],
+    deliverables: normalizeDeliverables(raw.deliverables, items),
     replies: Array.isArray(raw.replies) ? (raw.replies as Brief['replies']) : [],
     change_requests: Array.isArray(raw.change_requests) ? (raw.change_requests as Brief['change_requests']) : [],
     questions,
@@ -159,8 +184,11 @@ function normalizeProposal(raw: Record<string, unknown>): Proposal {
 
 function normalizeTicket(raw: Record<string, unknown>): Ticket {
   const counts = (raw.counts ?? {}) as Record<string, number>;
-  const unclear = Number(counts.unclear ?? 0);
-  const missing = Number(counts.missing ?? 0);
+  const brief = raw.brief && typeof raw.brief === 'object' ? normalizeBrief(raw.brief as Record<string, unknown>) : undefined;
+  const itemCounts = brief ? countItems(brief.items) : null;
+  const unclear = Number(itemCounts?.unclear ?? counts.unclear ?? 0);
+  const missing = Number(itemCounts?.missing ?? counts.missing ?? 0);
+  const readinessScore = Number(raw.readiness_score ?? brief?.readiness_score ?? 0);
   return {
     ...(raw as unknown as Ticket),
     client_id: String(raw.client_id ?? raw.owner_id ?? ''),
@@ -171,12 +199,14 @@ function normalizeTicket(raw: Record<string, unknown>): Ticket {
     proposals_count: Number(raw.proposals_count ?? raw.proposal_count ?? 0),
     proposal_count: Number(raw.proposal_count ?? raw.proposals_count ?? 0),
     counts: {
-      confirmed: Number(counts.confirmed ?? 0),
+      confirmed: Number(itemCounts?.confirmed ?? counts.confirmed ?? 0),
       unclear,
       missing,
-      tbc: Number(counts.tbc ?? unclear + missing),
+      tbc: unclear + missing,
     },
-    brief: raw.brief && typeof raw.brief === 'object' ? normalizeBrief(raw.brief as Record<string, unknown>) : undefined,
+    tbc_count: unclear + missing,
+    readiness_score: readinessScore,
+    brief: brief ? { ...brief, readiness_score: readinessScore } : undefined,
     my_proposal:
       raw.my_proposal && typeof raw.my_proposal === 'object'
         ? normalizeProposal(raw.my_proposal as Record<string, unknown>)

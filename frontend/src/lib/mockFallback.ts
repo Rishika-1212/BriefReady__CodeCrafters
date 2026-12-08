@@ -36,6 +36,7 @@ import { isoFromNow, uid } from './utils';
 interface MockUser {
   id: string;
   name: string;
+  isGuest?: boolean;
 }
 
 const ME = '__me__';
@@ -75,11 +76,25 @@ interface DB {
 
 const DB_KEY = 'briefready.mockdb.v3';
 let cache: DB | null = null;
+let cacheKey = '';
+
+function storageKey(): string {
+  return me.isGuest ? `${DB_KEY}.guest` : DB_KEY;
+}
+
+function storage(): Storage {
+  return me.isGuest ? sessionStorage : localStorage;
+}
 
 function db(): DB {
+  const key = storageKey();
+  if (cacheKey !== key) {
+    cache = null;
+    cacheKey = key;
+  }
   if (cache) return cache;
   try {
-    const raw = localStorage.getItem(DB_KEY);
+    const raw = storage().getItem(key);
     if (raw) {
       const parsed = JSON.parse(raw) as DB;
       if (parsed.v === 3) {
@@ -97,7 +112,7 @@ function db(): DB {
 
 function save(): void {
   try {
-    localStorage.setItem(DB_KEY, JSON.stringify(cache));
+    storage().setItem(storageKey(), JSON.stringify(cache));
   } catch {
     /* storage full or unavailable: keep in-memory only */
   }
@@ -105,8 +120,10 @@ function save(): void {
 
 export function resetMockData(): void {
   cache = null;
+  cacheKey = '';
   try {
     localStorage.removeItem(DB_KEY);
+    sessionStorage.removeItem(`${DB_KEY}.guest`);
   } catch {
     /* ignore */
   }

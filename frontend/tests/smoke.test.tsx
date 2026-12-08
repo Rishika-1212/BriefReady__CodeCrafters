@@ -9,6 +9,8 @@ import { resetMockData } from '../src/lib/mockFallback';
 const errors: string[] = [];
 beforeEach(() => {
   errors.length = 0;
+  localStorage.clear();
+  sessionStorage.clear();
   resetMockData();
   vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => { errors.push(a.map(String).join(' ').slice(0, 300)); });
 });
@@ -26,7 +28,8 @@ const T = { timeout: 8000 };
 async function guestIn(role: 'client' | 'freelancer' = 'client') {
   if (role === 'freelancer') fireEvent.click(screen.getByRole('button', { name: /Freelancer/ }));
   fireEvent.click(await screen.findByRole('button', { name: /Continue as Guest/ }));
-  await screen.findByText('Clarity before commitment.', undefined, T);
+  if (role === 'freelancer') await screen.findByText('Freelancer Workspace', undefined, T);
+  else await screen.findByText('Clarity before commitment.', undefined, T);
 }
 
 describe('BriefReady smoke', () => {
@@ -37,7 +40,7 @@ describe('BriefReady smoke', () => {
     // home
     expect(screen.getByText(/0 \/ 10,000 characters/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Try Example/ }));
-    expect((screen.getByLabelText('Client message') as HTMLTextAreaElement).value).toMatch(/StrideCo/);
+    expect((screen.getByLabelText('Project brief') as HTMLTextAreaElement).value).toMatch(/StrideCo/);
     fireEvent.click(screen.getByRole('button', { name: /Analyse Request/ }));
 
     // result
@@ -86,11 +89,11 @@ describe('BriefReady smoke', () => {
   });
 
   it('freelancer: board -> proposal; servers -> submit deliverable; search breakdown', async () => {
-    mount('/login');
+    const authApp = mount('/login');
     await guestIn('freelancer');
-    window.history.pushState({}, '', '/');
+    authApp.unmount();
     mount('/tickets', 'freelancer');
-    await screen.findByText('Verified job board', undefined, T);
+    await screen.findByRole('heading', { name: 'Open Briefs & Jobs' }, T);
     const cards = await screen.findAllByRole('button', { name: /Readiness|ready/ }).catch(() => []);
     void cards;
     fireEvent.click((await screen.findAllByText(/Landing Page for Finwise|Finwise/))[0]);

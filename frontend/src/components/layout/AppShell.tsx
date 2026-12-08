@@ -57,7 +57,7 @@ function AppShell() {
 
   return (
     <div className="min-h-screen bg-canvas">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[240px] border-r border-line lg:block">
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-[240px] border-r border-line lg:block">
         <Sidebar />
       </aside>
 
@@ -96,7 +96,7 @@ function AppShell() {
               icon={<UserCheck className="h-3.5 w-3.5 text-forest" />}
               onClick={() => void handleUpgradeGuest()}
             >
-              Upgrade guest
+              End guest demo
             </Button>
           )}
         </div>

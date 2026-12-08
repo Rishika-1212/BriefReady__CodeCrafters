@@ -713,10 +713,11 @@ export function computeScenario(brief: Brief, enabled: Record<string, boolean>):
     if (r.extra) added.push(mk(r.extra.title, r.extra.question));
   }
   const all = [...kept, ...added];
-  const baselineScore = readiness(brief.items);
+  const calculatedBaseline = readiness(brief.items);
+  const baselineScore = Number.isFinite(brief.readiness_score) ? brief.readiness_score : calculatedBaseline;
   const baselineEffortDays = effortOf(brief.items);
   return {
-    score: readiness(all),
+    score: Math.max(0, Math.min(100, readiness(all) + baselineScore - calculatedBaseline)),
     baselineScore,
     effortDays: effortOf(kept) + addedEffort,
     baselineEffortDays,
@@ -739,7 +740,7 @@ export function buildQuestions(items: BriefItem[], brief?: Pick<Brief, 'question
         (a.status === 'missing' ? 0 : 1) - (b.status === 'missing' ? 0 : 1) ||
         b.weight - a.weight,
     )
-    .map((i) => ({ id: `q_${i.id}`, item_id: i.id, text: i.question as string, priority: i.priority, status: i.status }));
+    .map((i) => ({ id: `q_${i.id}`, item_id: i.id, text: i.key === 'auth' ? 'Should customers be able to check out as guests, or must they create an account?' : i.question as string, priority: i.priority, status: i.status }));
   if (perItem.length > 0) return perItem;
 
   const byId = new Map(items.map((i) => [i.id, i]));
@@ -1074,13 +1075,13 @@ export function suggestTicketDefaults(brief: Brief): { skills: string[]; budget_
   if (skills.size === 0) skills.add('React');
 
   const amounts = parseRupees(text).slice(0, 2).sort((a, b) => a - b);
-  let budget_min = 40000;
-  let budget_max = 80000;
+  let budget_min = 0;
+  let budget_max = 0;
   if (amounts.length === 2) {
     [budget_min, budget_max] = amounts;
   } else if (amounts.length === 1) {
-    budget_min = Math.round((amounts[0] * 0.8) / 1000) * 1000;
-    budget_max = Math.round((amounts[0] * 1.2) / 1000) * 1000;
+    budget_min = amounts[0];
+    budget_max = amounts[0];
   }
   return { skills: Array.from(skills).slice(0, 6), budget_min, budget_max };
 }

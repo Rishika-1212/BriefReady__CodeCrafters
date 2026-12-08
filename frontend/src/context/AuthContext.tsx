@@ -1,11 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { supabase, isSupabaseConfigured } from '../lib/supabase';
-import { setMockUser } from '../lib/mockFallback';
+import { supabase } from '../lib/supabase';
+import { resetMockData, setMockUser } from '../lib/mockFallback';
+import { setGuestDemoMode } from '../lib/api';
 import { uid } from '../lib/utils';
 import type { AppUser, Role } from '../types';
 
 const LOCAL_KEY = 'briefready.localUser';
+const GUEST_KEY = 'briefready.guestSession';
 const PENDING_ROLE_KEY = 'briefready.pendingRole';
 const VIEW_KEY = 'briefready.viewRole';
 
@@ -58,7 +60,8 @@ function makeLocalUser(opts: { email?: string; name?: string; role: Role; guest:
     isGuest: opts.guest,
     isLocal: true,
   };
-  localStorage.setItem(LOCAL_KEY, JSON.stringify(user));
+  if (opts.guest) sessionStorage.setItem(GUEST_KEY, JSON.stringify(user));
+  else localStorage.setItem(LOCAL_KEY, JSON.stringify(user));
   return user;
 }
 
@@ -78,17 +81,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let alive = true;
     const local = readStored<AppUser>(LOCAL_KEY);
+    const guest = readStoredFromSession<AppUser>(GUEST_KEY);
+    // Older builds stored guests permanently and authenticated them with Supabase.
+    if (local?.isGuest) localStorage.removeItem(LOCAL_KEY);
+    if (guest) setUser(guest);
 
     if (!supabase) {
-      setUser(local);
+      if (!guest) setUser(local);
       setLoading(false);
       return;
     }
 
     const sb = supabase;
-    void sb.auth.getSession().then(({ data }) => {
+    void sb.auth.getSession().then(async ({ data }) => {
       if (!alive) return;
-      setUser(data.session?.user ? mapUser(data.session.user) : local);
+      if (data.session?.user?.is_anonymous) {
+        await sb.auth.signOut();
+        setUser(guest);
+      } else setUser(data.session?.user ? mapUser(data.session.user) : (guest ?? local));
       setLoading(false);
     });
 
@@ -102,7 +112,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           void sb.auth.updateUser({ data: { role: mapped.role } });
         }
       } else if (event === 'SIGNED_OUT') {
-        setUser(readStored<AppUser>(LOCAL_KEY));
+        setUser(readStoredFromSession<AppUser>(GUEST_KEY) ?? readStored<AppUser>(LOCAL_KEY));
       }
     });
     return () => {
@@ -114,7 +124,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const viewRole: Role = storedView ?? user?.role ?? 'client';
 
   useEffect(() => {
-    setMockUser(user ? { id: user.id, name: user.name } : null);
+    setMockUser(user ? { id: user.id, name: user.name, isGuest: Boolean(user.isGuest) } : null);
+    setGuestDemoMode(Boolean(user?.isGuest));
   }, [user]);
 
   const setViewRole = useCallback((role: Role) => {
@@ -161,10 +172,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (role: Role) => {
       resetView();
       localStorage.setItem(PENDING_ROLE_KEY, role);
-      if (supabase) {
-        const { data, error } = await supabase.auth.signInAnonymously({ options: { data: { role, display_name: 'Guest' } } });
-        if (!error && data.user) return { usedLocalFallback: false };
-      }
       setUser(makeLocalUser({ role, guest: true }));
       return { usedLocalFallback: true };
     },
@@ -173,11 +180,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     localStorage.removeItem(LOCAL_KEY);
+    sessionStorage.removeItem(GUEST_KEY);
     localStorage.removeItem(PENDING_ROLE_KEY);
     resetView();
+    if (user?.isGuest) resetMockData();
     if (supabase) await supabase.auth.signOut();
     setUser(null);
-  }, [resetView]);
+  }, [resetView, user]);
 
   const value = useMemo<AuthContextValue>(
     () => ({ user, loading, viewRole, setViewRole, signInWithEmail, signUpWithEmail, signInWithGoogle, continueAsGuest, signOut }),
@@ -192,4 +201,11 @@ export function useAuth(): AuthContextValue {
   return ctx;
 }
 
-export { isSupabaseConfigured };
+function readStoredFromSession<T>(key: string): T | null {
+  try {
+    const raw = sessionStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}

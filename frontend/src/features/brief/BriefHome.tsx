@@ -101,7 +101,7 @@ export default function BriefHome() {
                 <Sparkles className="h-4 w-4 text-[#D9902B]" />
                 Start a New Analysis
               </div>
-              <h2 className="mt-3 font-sans text-xl font-bold">What did your client ask for?</h2>
+              <h2 className="mt-3 font-sans text-xl font-bold">What are you looking to build?</h2>
               <textarea
                 ref={taRef}
                 value={text}
@@ -114,13 +114,13 @@ export default function BriefHome() {
                   if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') void analyse();
                 }}
                 disabled={busy}
-                placeholder="Paste a client message here..."
-                aria-label="Client message"
+                placeholder="Describe the project you want to build..."
+                aria-label="Project brief"
                 aria-invalid={Boolean(error)}
                 rows={5}
                 className="mt-4 min-h-[128px] w-full resize-y rounded-xl border border-[#E6DFCC] bg-white/90 px-4 py-3.5 text-[15px] leading-relaxed text-ink outline-none transition placeholder:text-muted-soft focus:border-forest focus:ring-2 focus:ring-forest/15 disabled:opacity-70"
               />
-              <p className="mt-2 text-xs text-muted-soft">e.g. Build a modern e-commerce website as soon as possible.</p>
+              <p className="mt-2 text-xs text-muted-soft">e.g. I need a modern e-commerce website with product pages and checkout.</p>
               {error && <p className="mt-2 text-sm font-medium text-bad" role="alert">{error}</p>}
               <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
                 <span className={cn('text-xs', text.length > MAX_CHARS * 0.95 ? 'font-semibold text-bad' : 'text-muted-soft')}>

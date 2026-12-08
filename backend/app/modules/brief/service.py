@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from app.core.ai_client import AIEngineError, get_ai_client
 from app.core.config import get_settings
 from app.core.db import db
+from app.modules.brief.deliverables import clean_deliverables, is_milestone_deliverable
 from app.core.types import normalize_skills
 from app.modules.brief.schemas import BriefDocument, BriefOut
 
@@ -153,6 +154,8 @@ def normalize_brief(raw: Any) -> dict[str, Any]:
     except ValueError:
         brief.skills = list(dict.fromkeys(" ".join(s.strip().lower().split())[:40] for s in brief.skills if s.strip()))
 
+    item_dicts = [item.model_dump(mode="json") for item in brief.items]
+    brief.deliverables = clean_deliverables(item_dicts, brief.deliverables)
     if not brief.deliverables and brief.items:
         brief.deliverables = [
             {
@@ -164,6 +167,7 @@ def normalize_brief(raw: Any) -> dict[str, Any]:
             }
             for item in brief.items
             if item.status in ("confirmed", "change_request")
+            and is_milestone_deliverable(item.model_dump(mode="json"))
         ]
     return brief.model_dump(mode="json")
 
@@ -179,6 +183,7 @@ def compute_tbc_stats(items: list[dict[str, Any]]) -> tuple[int, float]:
 def _row_to_brief_out(row: Any, ticket_id: UUID | None = None) -> BriefOut:
     doc = dict(row["document"] or {})
     items = list(doc.get("items") or [])
+    deliverables = clean_deliverables(items, list(doc.get("deliverables") or []))
     tbc_count, tbc_factor = compute_tbc_stats(items)
     return BriefOut(
         id=row["id"],
@@ -187,7 +192,7 @@ def _row_to_brief_out(row: Any, ticket_id: UUID | None = None) -> BriefOut:
         original_text=row["original_text"],
         replies=list(row["replies"] or []),
         items=items,
-        deliverables=list(doc.get("deliverables") or []),
+        deliverables=deliverables,
         change_requests=list(doc.get("change_requests") or []),
         questions=list(doc.get("questions") or []),
         skills=list(doc.get("skills") or []),

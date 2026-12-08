@@ -8,12 +8,6 @@ import { SKILL_OPTIONS, countItems, suggestTicketDefaults } from '../../lib/anal
 import { errorMessage } from '../../lib/utils';
 import type { Brief, Ticket } from '../../types';
 
-function defaultDeadline(): string {
-  const d = new Date();
-  d.setDate(d.getDate() + 45);
-  return d.toISOString().slice(0, 10);
-}
-
 export function PublishTicketModal({
   open,
   onClose,
@@ -28,9 +22,9 @@ export function PublishTicketModal({
   const toast = useToast();
   const defaults = useMemo(() => suggestTicketDefaults(brief), [brief]);
   const [skills, setSkills] = useState<string[]>(defaults.skills);
-  const [min, setMin] = useState(String(defaults.budget_min));
-  const [max, setMax] = useState(String(defaults.budget_max));
-  const [deadline, setDeadline] = useState(defaultDeadline());
+  const [min, setMin] = useState(defaults.budget_min ? String(defaults.budget_min) : '');
+  const [max, setMax] = useState(defaults.budget_max ? String(defaults.budget_max) : '');
+  const [deadline, setDeadline] = useState('');
   const [busy, setBusy] = useState<'draft' | 'publish' | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const counts = countItems(brief.items);
@@ -38,9 +32,9 @@ export function PublishTicketModal({
   useEffect(() => {
     if (!open) return;
     setSkills(defaults.skills);
-    setMin(String(defaults.budget_min));
-    setMax(String(defaults.budget_max));
-    setDeadline(defaultDeadline());
+    setMin(defaults.budget_min ? String(defaults.budget_min) : '');
+    setMax(defaults.budget_max ? String(defaults.budget_max) : '');
+    setDeadline('');
     setErrors({});
   }, [open, defaults]);
 
@@ -124,7 +118,7 @@ export function PublishTicketModal({
           </Field>
         </div>
 
-        <Field label="Deadline" hint="The date the client needs this live." error={errors.deadline}>
+        <Field label="Deadline (optional)" hint="Add a date only if the client specified one." error={errors.deadline}>
           <input type="date" className="field" value={deadline} onChange={(e) => setDeadline(e.target.value)} />
         </Field>
       </div>

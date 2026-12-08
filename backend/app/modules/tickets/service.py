@@ -12,6 +12,7 @@ from app.core.ai_client import get_ai_client
 from app.core.auth import AuthUser
 from app.core.db import db, enqueue_job
 from app.modules.search import service as search_service
+from app.modules.brief.deliverables import clean_deliverables
 from app.modules.tickets.schemas import (
     AcceptProposalResponse, AdminDisputeResolveRequest, DisputeCreateRequest, DisputeOut,
     ItemCountsOut, ProposalCreate, ProposalDraftResponse, ProposalOut, TicketCreate,
@@ -155,6 +156,10 @@ async def create_ticket(user: AuthUser, body: TicketCreate) -> TicketOut:
             brief_doc = body.brief.model_dump(mode="json")  # type: ignore[union-attr]
             raw_request = ""
             readiness = int(body.readiness_score or 0)
+
+        brief_doc["deliverables"] = clean_deliverables(
+            list(brief_doc.get("items") or []), list(brief_doc.get("deliverables") or [])
+        )
 
         row = await conn.fetchrow(
             f"""insert into tickets (owner_id, brief_id, title, raw_request, brief, readiness_score, skills, budget_min, budget_max, deadline)

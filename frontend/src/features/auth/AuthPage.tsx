@@ -2,11 +2,9 @@ import { useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Briefcase, CheckCircle2, Info, Mail, UserRound, Zap } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { isSupabaseConfigured } from '../../lib/supabase';
 import { cn, errorMessage } from '../../lib/utils';
 import { AuthArt, LeafLogo } from '../../components/Illustrations';
 import { Button, Field, Segmented } from '../../components/ui/primitives';
-import { useToast } from '../../components/ui/Toast';
 import type { Role } from '../../types';
 
 const ROLES: Array<{ value: Role; title: string; body: string; icon: typeof Briefcase }> = [
@@ -29,7 +27,6 @@ export default function AuthPage() {
   const { user, loading, signInWithEmail, signUpWithEmail, signInWithGoogle, continueAsGuest } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const toast = useToast();
   const from = (location.state as { from?: string } | null)?.from ?? '/';
 
   const [mode, setMode] = useState<'login' | 'signup'>('login');
@@ -84,8 +81,7 @@ export default function AuthPage() {
     setError(null);
     setBusy('guest');
     try {
-      const { usedLocalFallback } = await continueAsGuest(role);
-      if (usedLocalFallback && isSupabaseConfigured) toast.info('Anonymous sign-ins are off in Supabase, so you are in a local guest session. Enable them under Authentication → Providers.');
+      await continueAsGuest(role);
       navigate(from, { replace: true });
     } catch (err) {
       setError(errorMessage(err));
@@ -124,10 +120,10 @@ export default function AuthPage() {
           <h2 className="font-display text-[30px] font-semibold leading-tight text-forest">{mode === 'login' ? 'Welcome back' : 'Create your account'}</h2>
           <p className="mt-1 text-sm text-muted">{mode === 'login' ? 'Log in to pick up where you left off.' : 'It takes under a minute.'}</p>
 
-          {!isSupabaseConfigured && (
+          {(
             <div className="mt-4 flex gap-2.5 rounded-xl border border-[#F0DDB8] bg-[#FBF0DC] p-3 text-[13px] leading-relaxed text-[#7A4A08]">
               <Info className="mt-0.5 h-4 w-4 shrink-0" />
-              <p>Supabase is not configured, so accounts live only in this browser. Add your keys to <code>.env</code> for real sign-in.</p>
+              <p>Guest sessions need no sign-in. Demo changes stay in this tab and clear when it closes.</p>
             </div>
           )}
 
