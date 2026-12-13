@@ -185,10 +185,18 @@ class ChannelRef(BaseModel):
 
 
 class AcceptProposalResponse(BaseModel):
-    server_id: UUID
+    server_id: UUID | None = None
     ticket_id: UUID
     proposal_id: UUID
-    channels: list[ChannelRef]
+    status: str = "accepted_pending_confirmation"
+    accepted_at: datetime | None = None
+    confirmation_expires_at: datetime | None = None
+    channels: list[ChannelRef] = []
+
+
+class DeclineProposalResponse(BaseModel):
+    proposal_id: UUID
+    status: str = "rejected"
 
 
 # ----------------------------------------------------------------------------- disputes

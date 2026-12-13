@@ -13,7 +13,7 @@ from app.core.auth import AuthUser
 from app.core.db import db, enqueue_job
 from app.modules.search import service as search_service
 from app.modules.tickets.schemas import (
-    AcceptProposalResponse, AdminDisputeResolveRequest, DisputeCreateRequest, DisputeOut,
+    AcceptProposalResponse, AdminDisputeResolveRequest, DeclineProposalResponse, DisputeCreateRequest, DisputeOut,
     ItemCountsOut, ProposalCreate, ProposalDraftResponse, ProposalOut, TicketCreate,
     TicketListResponse, TicketMatchesResponse, TicketOut, TicketStatus, TicketSummary,
     WithdrawProposalResponse,
@@ -455,6 +455,16 @@ async def list_proposals(ticket_id: UUID, user_id: UUID) -> list[ProposalOut]:
 async def accept_proposal(proposal_id: UUID, user_id: UUID) -> AcceptProposalResponse:
     result = await db.fetchval("select accept_proposal($1, $2)", proposal_id, user_id)
     return AcceptProposalResponse.model_validate(result)
+
+
+async def confirm_proposal(proposal_id: UUID, user_id: UUID) -> AcceptProposalResponse:
+    result = await db.fetchval("select confirm_proposal($1, $2)", proposal_id, user_id)
+    return AcceptProposalResponse.model_validate(result)
+
+
+async def decline_proposal(proposal_id: UUID, user_id: UUID) -> DeclineProposalResponse:
+    result = await db.fetchval("select decline_proposal($1, $2)", proposal_id, user_id)
+    return DeclineProposalResponse.model_validate(result)
 
 
 async def withdraw_proposal(proposal_id: UUID, user_id: UUID) -> WithdrawProposalResponse:

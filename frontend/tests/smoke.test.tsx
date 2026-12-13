@@ -73,18 +73,8 @@ describe('BriefReady smoke', () => {
     const accept = (await screen.findAllByRole('button', { name: 'Accept Proposal' }, T))[0];
     fireEvent.click(accept);
 
-    // server
-    await screen.findAllByText('Deliverable progress', undefined, T);
-    expect(screen.getAllByText('requirements').length).toBeGreaterThan(0);
-
-    // scope guard (dual-approval workflow)
-    const box = screen.getByLabelText('Message #general');
-    fireEvent.change(box, { target: { value: 'Can you also add table reservations? Customers keep asking.' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
-    await screen.findByText(/Possible scope change detected/, undefined, T);
-    fireEvent.click(screen.getByRole('button', { name: /Propose as Change Request/ }));
-    await screen.findByText(/Waiting for dual approval/, undefined, T);
-    expect(screen.getAllByText(/Client accepted/).length).toBeGreaterThan(0);
+    // mutual acceptance: client sees awaiting freelancer confirmation (server not active yet)
+    await screen.findByText(/Waiting for freelancer confirmation/, undefined, T);
 
     expect(errors, errors.join('\n')).toEqual([]);
   });

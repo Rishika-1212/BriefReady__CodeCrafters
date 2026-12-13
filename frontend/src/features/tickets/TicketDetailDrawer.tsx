@@ -93,11 +93,41 @@ export function TicketDetailDrawer({
   };
 
   const withdraw = async () => {
-    if (!ticket?.my_proposal) return;
+    if (busy || !ticket?.my_proposal) return;
     setBusy(true);
     try {
       await api.tickets.withdrawProposal(ticket.my_proposal.id);
       toast.success('Proposal withdrawn.');
+      reload();
+      onChanged();
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirm = async () => {
+    if (busy || !ticket?.my_proposal) return;
+    setBusy(true);
+    try {
+      await api.tickets.confirmProposal(ticket.my_proposal.id);
+      toast.success('Proposal confirmed. Your project server is ready.');
+      reload();
+      onChanged();
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const decline = async () => {
+    if (busy || !ticket?.my_proposal) return;
+    setBusy(true);
+    try {
+      await api.tickets.declineProposal(ticket.my_proposal.id);
+      toast.success('Proposal declined.');
       reload();
       onChanged();
     } catch (e) {
@@ -192,9 +222,13 @@ export function TicketDetailDrawer({
                   >
                     {mine.status === 'pending'
                       ? 'Awaiting client'
-                      : mine.status === 'accepted'
-                        ? 'Accepted'
-                        : 'Not selected'}
+                      : mine.status === 'accepted_pending_confirmation'
+                        ? 'Awaiting your confirmation'
+                        : mine.status === 'accepted'
+                          ? 'Accepted'
+                          : mine.status === 'expired'
+                            ? 'Confirmation expired'
+                            : 'Not selected'}
                   </Pill>
                 </div>
                 <p className="mt-2 text-sm">
@@ -209,6 +243,23 @@ export function TicketDetailDrawer({
                         <li key={i}>{a}</li>
                       ))}
                     </ul>
+                  </div>
+                )}
+                {mine.status === 'accepted_pending_confirmation' && (
+                  <div className="mt-4 space-y-2">
+                    {mine.confirmation_expires_at && (
+                      <p className="text-xs text-muted">
+                        Confirmation deadline: {new Date(mine.confirmation_expires_at).toLocaleString()}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap gap-2">
+                      <Button size="sm" loading={busy} disabled={busy} onClick={() => void confirm()}>
+                        Confirm & Start
+                      </Button>
+                      <Button size="sm" variant="ghost" className="text-bad" disabled={busy} onClick={() => void decline()}>
+                        Decline
+                      </Button>
+                    </div>
                   </div>
                 )}
                 {(mine.status === 'pending' || (mine.status === 'accepted' && ticket.status === 'assigned')) && (

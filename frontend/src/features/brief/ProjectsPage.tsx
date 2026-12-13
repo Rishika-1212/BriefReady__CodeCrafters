@@ -4,10 +4,42 @@ import { ChevronRight, FolderOpen, Plus } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useAsync } from '../../lib/hooks';
 import { countItems } from '../../lib/analysis';
-import { formatWhen } from '../../lib/utils';
+import { formatINR, formatWhen } from '../../lib/utils';
 import { Button, Card, EmptyState, ErrorNotice, LoadingBlock, Pill, Segmented, StatusBadge } from '../../components/ui/primitives';
-import type { Brief } from '../../types';
+import type { Brief, Proposal, Ticket } from '../../types';
 import { STATUS_PILL } from './BriefHome';
+
+interface PendingProjectItem {
+  ticket: Ticket;
+  proposal: Proposal;
+}
+
+function formatRemaining(iso?: string | null): string | null {
+  if (!iso) return null;
+  const ms = new Date(iso).getTime() - Date.now();
+  if (ms <= 0) return 'Expired';
+  const hours = Math.ceil(ms / 3_600_000);
+  if (hours >= 24) {
+    const days = Math.floor(hours / 24);
+    const rem = hours % 24;
+    return rem > 0 ? `${days}d ${rem}h left` : `${days}d left`;
+  }
+  return `${hours}h left`;
+}
+
+async function fetchPendingProjects(): Promise<PendingProjectItem[]> {
+  const tickets = await api.tickets.list({ mine: true });
+  const openTickets = tickets.filter((t) => t.status === 'open');
+  if (openTickets.length === 0) return [];
+  const results = await Promise.all(
+    openTickets.map(async (ticket) => {
+      const proposals = await api.tickets.proposals(ticket.id);
+      const pending = proposals.find((p) => p.status === 'accepted_pending_confirmation');
+      return pending ? { ticket, proposal: pending } : null;
+    }),
+  );
+  return results.filter((x): x is PendingProjectItem => x !== null);
+}
 
 type Filter = 'all' | 'draft' | 'published' | 'completed';
 
@@ -20,6 +52,7 @@ function group(b: Brief): Filter {
 export default function ProjectsPage() {
   const navigate = useNavigate();
   const { data, loading, error, reload } = useAsync(() => api.briefs.list(), []);
+  const pending = useAsync(() => fetchPendingProjects(), []);
   const [filter, setFilter] = useState<Filter>('all');
 
   const rows = useMemo(() => (data ?? []).filter((b) => filter === 'all' || group(b) === filter), [data, filter]);
@@ -52,6 +85,46 @@ export default function ProjectsPage() {
       </div>
 
       <div className="mt-5">
+        {pending.error && <ErrorNotice message={pending.error} onRetry={pending.reload} />}
+        {(pending.data ?? []).length > 0 && (
+          <section className="mb-6 space-y-3" aria-label="Pending freelancer confirmation">
+            <h2 className="font-sans text-sm font-bold uppercase tracking-wider text-muted">
+              Awaiting Freelancer Confirmation
+            </h2>
+            <div className="grid gap-3 md:grid-cols-2">
+              {(pending.data ?? []).map(({ ticket, proposal }) => {
+                const remaining = formatRemaining(proposal.confirmation_expires_at);
+                return (
+                  <Card key={proposal.id} className="border-amber/40 bg-amber/5 p-5">
+                    <div className="flex items-start justify-between gap-3">
+                      <h3 className="font-sans text-base font-bold leading-snug">{ticket.title}</h3>
+                      <Pill tone="amber">
+                        Awaiting freelancer confirmation{remaining ? ` · ${remaining}` : ''}
+                      </Pill>
+                    </div>
+                    <p className="mt-1 text-xs text-muted">
+                      Freelancer: <span className="font-semibold text-ink">{proposal.freelancer_name}</span> ·{' '}
+                      {formatINR(proposal.price)} · {proposal.timeline_days} days
+                    </p>
+                    {proposal.confirmation_expires_at && (
+                      <p className="mt-1 text-[11px] text-muted-soft">
+                        Confirmation deadline: {new Date(proposal.confirmation_expires_at).toLocaleString()}
+                      </p>
+                    )}
+                    <p className="mt-2 text-xs text-muted">
+                      Read-only preview: workspace activates once {proposal.freelancer_name} confirms.
+                    </p>
+                    <div className="mt-3 flex gap-2">
+                      <Link to={`/brief/${ticket.brief_id}`}>
+                        <Button size="sm" variant="secondary">View Brief</Button>
+                      </Link>
+                    </div>
+                  </Card>
+                );
+              })}
+            </div>
+          </section>
+        )}
         {error && <ErrorNotice message={error} onRetry={reload} />}
         {loading && !data ? (
           <LoadingBlock label="Loading your projects…" />

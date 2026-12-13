@@ -805,14 +805,39 @@ export const mock = {
       save();
       return out(p);
     },
-    async acceptProposal(proposalId: string): Promise<ProjectServer> {
-      await delay(700);
+    async acceptProposal(proposalId: string): Promise<ProjectServer | null> {
+      await delay(400);
       const p = db().proposals.find((x) => x.id === proposalId);
       if (!p) throw new Error('Proposal not found');
       const t = db().tickets.find((x) => x.id === p.ticket_id);
       if (!t) throw new Error('Ticket not found');
       if (!isMine(t.client_id)) throw new Error('Only the ticket owner can accept a proposal');
       if (t.status !== 'open') throw new Error('This ticket already has an accepted proposal');
+      if (p.status === 'accepted_pending_confirmation') return null;
+      if (p.status !== 'pending') throw new Error('Proposal is not eligible for acceptance');
+      p.status = 'accepted_pending_confirmation';
+      p.accepted_at = new Date().toISOString();
+      p.confirmation_expires_at = new Date(Date.now() + 72 * 3_600_000).toISOString();
+      save();
+      return null;
+    },
+    async confirmProposal(proposalId: string): Promise<ProjectServer> {
+      await delay(700);
+      const p = db().proposals.find((x) => x.id === proposalId);
+      if (!p) throw new Error('Proposal not found');
+      if (!isMine(p.freelancer_id)) throw new Error('Only the proposal author can confirm');
+      const t = db().tickets.find((x) => x.id === p.ticket_id);
+      if (!t) throw new Error('Ticket not found');
+      if (p.status === 'accepted' && t.server_id) {
+        const existing = db().servers.find((s) => s.id === t.server_id);
+        if (existing) return out(existing);
+      }
+      if (p.status === 'accepted_pending_confirmation' && p.confirmation_expires_at && new Date(p.confirmation_expires_at).getTime() <= Date.now()) {
+        p.status = 'expired';
+        save();
+        throw new Error('Confirmation window expired.');
+      }
+      if (p.status !== 'accepted_pending_confirmation') throw new Error('Proposal is not awaiting confirmation');
       const brief = t.brief ?? db().briefs.find((b) => b.id === t.brief_id);
       if (!brief) throw new Error('Brief not found');
       const server = buildServer({ ticket: t, brief, client_id: t.client_id, client_name: t.client_name, freelancer_id: p.freelancer_id, freelancer_name: p.freelancer_name, price: p.price, created_at: new Date().toISOString() });
@@ -828,6 +853,21 @@ export const mock = {
       );
       save();
       return out(server);
+    },
+    async declineProposal(proposalId: string): Promise<{ proposal_id: string; status: string }> {
+      await delay(400);
+      const p = db().proposals.find((x) => x.id === proposalId);
+      if (!p) throw new Error('Proposal not found');
+      if (!isMine(p.freelancer_id)) throw new Error('Only the proposal author can decline');
+      if (p.status === 'accepted_pending_confirmation' && p.confirmation_expires_at && new Date(p.confirmation_expires_at).getTime() <= Date.now()) {
+        p.status = 'expired';
+        save();
+        throw new Error('Confirmation window expired.');
+      }
+      if (p.status !== 'accepted_pending_confirmation') throw new Error('Proposal is not awaiting confirmation');
+      p.status = 'rejected';
+      save();
+      return { proposal_id: p.id, status: 'rejected' };
     },
     async withdrawProposal(proposalId: string): Promise<{ proposal_id: string; ticket_id: string; ticket_status: string; server_archived: boolean }> {
       await delay(400);

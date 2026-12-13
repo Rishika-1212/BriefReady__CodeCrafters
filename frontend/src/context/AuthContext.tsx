@@ -93,13 +93,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const sb = supabase;
     void sb.auth.getSession().then(({ data }) => {
       if (!alive) return;
-      setUser(data.session?.user ? mapUser(data.session.user) : local);
+      setUser(data.session?.user ? mapUser(data.session.user) : null);
       setLoading(false);
     });
 
     const { data: sub } = sb.auth.onAuthStateChange((event, session) => {
       if (!alive) return;
       if (session?.user) {
+        resetView();
         const mapped = mapUser(session.user);
         setUser(mapped);
         const meta = (session.user.user_metadata ?? {}) as Record<string, unknown>;
@@ -107,7 +108,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           void sb.auth.updateUser({ data: { role: mapped.role } });
         }
       } else if (event === 'SIGNED_OUT') {
-        setUser(readStored<AppUser>(LOCAL_KEY));
+        resetView();
+        setUser(null);
       }
     });
     return () => {
@@ -116,16 +118,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const viewRole: Role = storedView ?? user?.role ?? 'client';
+  const isLiveMode = Boolean(supabase) && !user?.isLocal;
+  const viewRole: Role = isLiveMode ? (user?.role ?? 'client') : (storedView ?? user?.role ?? 'client');
 
   useEffect(() => {
     setMockUser(user ? { id: user.id, name: user.name } : null);
   }, [user]);
 
-  const setViewRole = useCallback((role: Role) => {
-    localStorage.setItem(VIEW_KEY, role);
-    setStoredView(role);
-  }, []);
+  const setViewRole = useCallback(
+    (role: Role) => {
+      if (isLiveMode) return;
+      localStorage.setItem(VIEW_KEY, role);
+      setStoredView(role);
+    },
+    [isLiveMode],
+  );
 
   const signInWithEmail = useCallback(
     async (email: string, password: string) => {

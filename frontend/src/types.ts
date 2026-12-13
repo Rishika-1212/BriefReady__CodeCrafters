@@ -196,7 +196,9 @@ export interface Proposal {
   timeline_days: number;
   note: string;
   assumptions?: string[];
-  status: 'pending' | 'accepted' | 'rejected' | 'withdrawn';
+  status: 'pending' | 'accepted_pending_confirmation' | 'accepted' | 'rejected' | 'withdrawn' | 'expired';
+  accepted_at?: string | null;
+  confirmation_expires_at?: string | null;
   created_at: string;
   rating: number;
   rating_avg?: number | null;
