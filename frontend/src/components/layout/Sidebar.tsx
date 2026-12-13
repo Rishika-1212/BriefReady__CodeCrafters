@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
-import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { NavLink, useNavigate } from 'react-router-dom';
 import {
-  Briefcase,
+  FolderKanban,
   FolderOpen,
   Gavel,
   LayoutDashboard,
@@ -9,6 +9,7 @@ import {
   LogOut,
   MessagesSquare,
   Plus,
+  Search,
   Settings,
   Ticket,
   Users,
@@ -16,10 +17,10 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { getApiMode, subscribeApiMode } from '../../lib/api';
-import { ROLE_HOME, canAccessPath, roleLabel } from '../../lib/roleConfig';
+import { roleLabel } from '../../lib/roleConfig';
 import { cn } from '../../lib/utils';
 import type { Role } from '../../types';
-import { Avatar, Segmented } from '../ui/primitives';
+import { Avatar } from '../ui/primitives';
 import { LeafLogo, SprigArt } from '../Illustrations';
 
 interface NavItem {
@@ -40,8 +41,9 @@ const NAV_BY_ROLE: Record<Role, NavItem[]> = {
     { to: '/settings', label: 'Settings', icon: Settings },
   ],
   freelancer: [
-    { to: '/', label: 'Workspace', icon: Briefcase, end: true },
-    { to: '/tickets', label: 'Open Briefs & Jobs', icon: Ticket },
+    { to: '/', label: 'Overview', icon: LayoutDashboard, end: true },
+    { to: '/find-work', label: 'Find Work', icon: Search },
+    { to: '/workspace', label: 'Workspace', icon: FolderKanban },
     { to: '/servers', label: 'Active Servers', icon: MessagesSquare },
     { to: '/settings', label: 'Settings', icon: Settings },
   ],
@@ -52,21 +54,12 @@ const NAV_BY_ROLE: Record<Role, NavItem[]> = {
 };
 
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
-  const { user, viewRole, setViewRole, signOut } = useAuth();
+  const { user, viewRole, signOut } = useAuth();
   const navigate = useNavigate();
-  const location = useLocation();
   const mode = useSyncExternalStore(subscribeApiMode, getApiMode, getApiMode);
 
   const navItems = NAV_BY_ROLE[viewRole] ?? NAV_BY_ROLE.client;
   const activeRoleLabel = roleLabel(viewRole);
-
-  const handleRoleChange = (nextRole: Role) => {
-    setViewRole(nextRole);
-    if (nextRole === 'admin' || !canAccessPath(nextRole, location.pathname)) {
-      navigate(ROLE_HOME[nextRole], { replace: true });
-    }
-    onNavigate?.();
-  };
 
   return (
     <div className="flex h-full flex-col bg-canvas">
@@ -86,17 +79,6 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           >
             <Plus className="h-4 w-4" strokeWidth={2.4} />
             New Analysis
-          </button>
-        ) : viewRole === 'freelancer' ? (
-          <button
-            onClick={() => {
-              navigate('/tickets');
-              onNavigate?.();
-            }}
-            className="flex h-11 w-full items-center gap-3 rounded-xl bg-forest px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-forest-dark"
-          >
-            <Ticket className="h-4 w-4" strokeWidth={2.2} />
-            Browse Open Briefs
           </button>
         ) : (
           <button
@@ -144,18 +126,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       </div>
 
       <div className="border-t border-line px-4 py-4">
-        <div className="mb-3 flex items-center justify-between">
-          <Segmented
-            size="sm"
-            label="Switch view"
-            value={viewRole}
-            onChange={handleRoleChange}
-            options={[
-              { value: 'client', label: 'Client' },
-              { value: 'freelancer', label: 'Freelancer' },
-              { value: 'admin', label: 'Admin' },
-            ]}
-          />
+        <div className="mb-3 flex items-center justify-end">
           <span
             className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-muted"
             title={mode === 'live' ? 'Connected to the FastAPI backend' : 'Backend not reachable: showing demo data stored in this browser'}

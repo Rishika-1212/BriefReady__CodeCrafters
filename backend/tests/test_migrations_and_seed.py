@@ -37,6 +37,8 @@ EXPECTED_MIGRATIONS = [
     "006_rls_policies.sql",
     "007_rpc_transactions.sql",
     "008_storage_and_rls_hardening.sql",
+    "009_create_freelancer_profiles_on_signup.sql",
+    "010_freelancer_workflow.sql",
 ]
 
 EXPECTED_TABLES = [

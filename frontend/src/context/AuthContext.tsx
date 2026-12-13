@@ -9,7 +9,6 @@ import type { AppUser, Role } from '../types';
 const LOCAL_KEY = 'briefready.localUser';
 const GUEST_KEY = 'briefready.guestSession';
 const PENDING_ROLE_KEY = 'briefready.pendingRole';
-const VIEW_KEY = 'briefready.viewRole';
 
 interface SignUpInput {
   email: string;
@@ -21,8 +20,8 @@ interface SignUpInput {
 interface AuthContextValue {
   user: AppUser | null;
   loading: boolean;
+  /** The account's own role. It cannot be switched. */
   viewRole: Role;
-  setViewRole: (role: Role) => void;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   signUpWithEmail: (input: SignUpInput) => Promise<{ needsConfirmation: boolean }>;
   signInWithGoogle: (role: Role) => Promise<void>;
@@ -44,7 +43,7 @@ function readStored<T>(key: string): T | null {
 function mapUser(u: User): AppUser {
   const meta = (u.user_metadata ?? {}) as Record<string, unknown>;
   const stored = localStorage.getItem(PENDING_ROLE_KEY);
-  const role: Role = meta.role === 'freelancer' || meta.role === 'client' ? meta.role : stored === 'freelancer' ? 'freelancer' : 'client';
+  const role: Role = meta.role === 'freelancer' || meta.role === 'client' || meta.role === 'admin' ? meta.role : stored === 'freelancer' ? 'freelancer' : 'client';
   const isGuest = Boolean(u.is_anonymous);
   const metaName = [meta.display_name, meta.full_name, meta.name].find((v): v is string => typeof v === 'string' && v.length > 0);
   const name = metaName ?? (isGuest ? `Guest ${u.id.slice(0, 4)}` : (u.email?.split('@')[0] ?? 'Member'));
@@ -68,15 +67,6 @@ function makeLocalUser(opts: { email?: string; name?: string; role: Role; guest:
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AppUser | null>(null);
   const [loading, setLoading] = useState(true);
-  const [storedView, setStoredView] = useState<Role | null>(() => {
-    const v = localStorage.getItem(VIEW_KEY);
-    return v === 'client' || v === 'freelancer' || v === 'admin' ? v : null;
-  });
-
-  const resetView = useCallback(() => {
-    localStorage.removeItem(VIEW_KEY);
-    setStoredView(null);
-  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -121,21 +111,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const viewRole: Role = storedView ?? user?.role ?? 'client';
+  const viewRole: Role = user?.role ?? 'client';
 
   useEffect(() => {
     setMockUser(user ? { id: user.id, name: user.name, isGuest: Boolean(user.isGuest) } : null);
     setGuestDemoMode(Boolean(user?.isGuest));
   }, [user]);
 
-  const setViewRole = useCallback((role: Role) => {
-    localStorage.setItem(VIEW_KEY, role);
-    setStoredView(role);
-  }, []);
-
   const signInWithEmail = useCallback(
     async (email: string, password: string) => {
-      resetView();
       if (!supabase) {
         setUser(makeLocalUser({ email, role: (localStorage.getItem(PENDING_ROLE_KEY) as Role | null) ?? 'client', guest: false }));
         return;
@@ -143,12 +127,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) throw new Error(error.message);
     },
-    [resetView],
+    [],
   );
 
   const signUpWithEmail = useCallback(
     async ({ email, password, name, role }: SignUpInput) => {
-      resetView();
       localStorage.setItem(PENDING_ROLE_KEY, role);
       if (!supabase) {
         setUser(makeLocalUser({ email, name, role, guest: false }));
@@ -158,7 +141,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (error) throw new Error(error.message);
       return { needsConfirmation: !data.session };
     },
-    [resetView],
+    [],
   );
 
   const signInWithGoogle = useCallback(async (role: Role) => {
@@ -170,27 +153,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const continueAsGuest = useCallback(
     async (role: Role) => {
-      resetView();
       localStorage.setItem(PENDING_ROLE_KEY, role);
       setUser(makeLocalUser({ role, guest: true }));
       return { usedLocalFallback: true };
     },
-    [resetView],
+    [],
   );
 
   const signOut = useCallback(async () => {
     localStorage.removeItem(LOCAL_KEY);
     sessionStorage.removeItem(GUEST_KEY);
     localStorage.removeItem(PENDING_ROLE_KEY);
-    resetView();
     if (user?.isGuest) resetMockData();
     if (supabase) await supabase.auth.signOut();
     setUser(null);
-  }, [resetView, user]);
+  }, [user]);
 
   const value = useMemo<AuthContextValue>(
-    () => ({ user, loading, viewRole, setViewRole, signInWithEmail, signUpWithEmail, signInWithGoogle, continueAsGuest, signOut }),
-    [user, loading, viewRole, setViewRole, signInWithEmail, signUpWithEmail, signInWithGoogle, continueAsGuest, signOut],
+    () => ({ user, loading, viewRole, signInWithEmail, signUpWithEmail, signInWithGoogle, continueAsGuest, signOut }),
+    [user, loading, viewRole, signInWithEmail, signUpWithEmail, signInWithGoogle, continueAsGuest, signOut],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

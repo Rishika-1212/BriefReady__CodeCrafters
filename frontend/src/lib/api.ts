@@ -10,11 +10,15 @@ import type {
   Channel,
   Dispute,
   DisputeResolution,
+  FreelancerJob,
   FreelancerResult,
   FreelancerSearchParams,
   ItemStatus,
   Message,
   Milestone,
+  PlanAssets,
+  PlanSaveInput,
+  ProjectPlan,
   ProjectServer,
   Proposal,
   ProposalDraft,
@@ -323,6 +327,32 @@ function normalizeFreelancer(raw: Record<string, unknown>): FreelancerResult {
   };
 }
 
+function normalizePlan(raw: Record<string, unknown>): ProjectPlan {
+  const p = raw as unknown as ProjectPlan;
+  return {
+    ...p,
+    months: Array.isArray(p.months) ? p.months : [],
+    final_cost: Number(p.final_cost ?? p.cost?.total ?? 0),
+    plan_note: p.plan_note ?? '',
+    cost_note: p.cost_note ?? '',
+    client_feedback: p.client_feedback ?? null,
+    assets: p.assets ?? null,
+    submitted_at: p.submitted_at ?? null,
+    decided_at: p.decided_at ?? null,
+  };
+}
+
+function normalizeJob(raw: Record<string, unknown>): FreelancerJob {
+  const proposal = normalizeProposal(raw.proposal as Record<string, unknown>);
+  const ticket = normalizeTicket({ ...(raw.ticket as Record<string, unknown>), my_proposal: proposal });
+  return {
+    ticket,
+    proposal,
+    server_id: (raw.server_id ?? ticket.server_id ?? null) as string | null,
+    other_applicants: Number(raw.other_applicants ?? Math.max(0, ticket.proposals_count - 1)),
+  };
+}
+
 export const api = {
   briefs: {
     async list(): Promise<Brief[]> {
@@ -567,6 +597,52 @@ export const api = {
     create(serverId: string, input: { rating: number; comment: string }): Promise<Review> {
       if (isMockMode()) return mock.reviews.create(serverId, input);
       return http<Review>('POST', `/api/v1/servers/${serverId}/reviews`, input);
+    },
+  },
+
+  freelancer: {
+    /** Every ticket I applied to (pending, accepted, not selected), newest first. */
+    async jobs(): Promise<FreelancerJob[]> {
+      if (isMockMode()) return mock.freelancer.jobs();
+      const rows = await http<Record<string, unknown>[]>('GET', '/api/v1/freelancer/jobs');
+      return rows.map(normalizeJob);
+    },
+  },
+
+  plans: {
+    /** Creates the #progress channel on servers that predate it. Safe to call repeatedly. */
+    async ensureChannels(serverId: string): Promise<void> {
+      if (isMockMode()) return mock.plans.ensureChannels(serverId);
+      await http('POST', `/api/v1/servers/${serverId}/plan/channels`);
+    },
+    async get(serverId: string): Promise<ProjectPlan | null> {
+      if (isMockMode()) return mock.plans.get(serverId);
+      const raw = await http<Record<string, unknown> | null>('GET', `/api/v1/servers/${serverId}/plan`);
+      return raw ? normalizePlan(raw) : null;
+    },
+    async generate(serverId: string): Promise<ProjectPlan> {
+      if (isMockMode()) return mock.plans.generate(serverId);
+      return normalizePlan(await http<Record<string, unknown>>('POST', `/api/v1/servers/${serverId}/plan/generate`));
+    },
+    async save(serverId: string, input: PlanSaveInput): Promise<ProjectPlan> {
+      if (isMockMode()) return mock.plans.save(serverId, input);
+      return normalizePlan(await http<Record<string, unknown>>('PUT', `/api/v1/servers/${serverId}/plan`, input));
+    },
+    async submit(serverId: string, input: PlanSaveInput): Promise<ProjectPlan> {
+      if (isMockMode()) return mock.plans.submit(serverId, input);
+      return normalizePlan(await http<Record<string, unknown>>('POST', `/api/v1/servers/${serverId}/plan/submit`, input));
+    },
+    async respond(serverId: string, action: 'accept' | 'request_changes', feedback: string): Promise<ProjectPlan> {
+      if (isMockMode()) return mock.plans.respond(serverId, action, feedback);
+      return normalizePlan(await http<Record<string, unknown>>('POST', `/api/v1/servers/${serverId}/plan/respond`, { action, feedback }));
+    },
+    async generateAssets(serverId: string): Promise<PlanAssets> {
+      if (isMockMode()) return mock.plans.generateAssets(serverId);
+      return http<PlanAssets>('POST', `/api/v1/servers/${serverId}/plan/assets`);
+    },
+    async improvePrompt(serverId: string, text: string): Promise<PlanAssets['prompt']> {
+      if (isMockMode()) return mock.plans.improvePrompt(serverId, text);
+      return http<PlanAssets['prompt']>('POST', `/api/v1/servers/${serverId}/plan/prompt`, { text });
     },
   },
 };

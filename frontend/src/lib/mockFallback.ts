@@ -7,11 +7,15 @@ import type {
   ChannelKind,
   Dispute,
   FileMeta,
+  FreelancerJob,
   FreelancerResult,
   FreelancerSearchParams,
   Message,
   Milestone,
   MilestoneStatus,
+  PlanAssets,
+  PlanSaveInput,
+  ProjectPlan,
   Proposal,
   ProposalDraft,
   ProposalInput,
@@ -24,6 +28,7 @@ import type {
   TicketFilters,
   TicketStatus,
 } from '../types';
+import { buildAssets, buildSummary, estimateCost, generatePlan, improvePrompt, buildPrompt, normalizeMonths, planDiffers, baselineOf, unresolvedCount } from './planner';
 import { applyReply, countItems, createBriefFromText, detectScopeDrift, readiness } from './analysis';
 import { isoFromNow, uid } from './utils';
 
@@ -72,14 +77,37 @@ interface DB {
   reviews: Review[];
   disputes: Dispute[];
   invites: string[];
+  plans: ProjectPlan[];
 }
 
 const DB_KEY = 'briefready.mockdb.v3';
 let cache: DB | null = null;
 let cacheKey = '';
 
+const DEMO_KEY = 'briefready.demoData';
+
+/** Demo data on: the sample client projects, job board and freelancer projects are seeded. Off: the app starts empty. */
+export function isDemoDataOn(): boolean {
+  try {
+    return localStorage.getItem(DEMO_KEY) === 'on';
+  } catch {
+    return false;
+  }
+}
+
+/** Switches the sample dataset. Each setting keeps its own data, so nothing is lost when you flip back. */
+export function setDemoDataOn(on: boolean): void {
+  try {
+    localStorage.setItem(DEMO_KEY, on ? 'on' : 'off');
+  } catch {
+    /* ignore */
+  }
+  cache = null;
+  cacheKey = '';
+}
+
 function storageKey(): string {
-  return me.isGuest ? `${DB_KEY}.guest` : DB_KEY;
+  return `${DB_KEY}${isDemoDataOn() ? '.demo' : ''}${me.isGuest ? '.guest' : ''}`;
 }
 
 function storage(): Storage {
@@ -97,7 +125,7 @@ function db(): DB {
     const raw = storage().getItem(key);
     if (raw) {
       const parsed = JSON.parse(raw) as DB;
-      if (parsed.v === 3) {
+      if (parsed.v === 4) {
         cache = parsed;
         return cache;
       }
@@ -105,7 +133,7 @@ function db(): DB {
   } catch {
     /* ignore corrupt storage */
   }
-  cache = seed();
+  cache = seed(isDemoDataOn());
   save();
   return cache;
 }
@@ -122,8 +150,10 @@ export function resetMockData(): void {
   cache = null;
   cacheKey = '';
   try {
-    localStorage.removeItem(DB_KEY);
-    sessionStorage.removeItem(`${DB_KEY}.guest`);
+    for (const suffix of ['', '.demo']) {
+      localStorage.removeItem(`${DB_KEY}${suffix}`);
+      sessionStorage.removeItem(`${DB_KEY}${suffix}.guest`);
+    }
   } catch {
     /* ignore */
   }
@@ -379,6 +409,7 @@ function buildServer(a: {
   const id = uid('srv');
   const channels: Channel[] = [
     { id: uid('ch'), server_id: id, name: 'general', kind: 'general', read_only: false },
+    { id: uid('ch'), server_id: id, name: 'progress', kind: 'progress', read_only: false },
     { id: uid('ch'), server_id: id, name: 'requirements', kind: 'requirements', read_only: true },
     { id: uid('ch'), server_id: id, name: 'deliverables', kind: 'deliverables', read_only: false },
   ];
@@ -461,7 +492,8 @@ function seedMessage(
   };
 }
 
-function seed(): DB {
+function seed(demo: boolean): DB {
+  if (!demo) return { v: 4, briefs: [], tickets: [], proposals: [], servers: [], messages: [], reviews: [], disputes: [], invites: [], plans: [] };
   const briefs: Brief[] = [];
   const tickets: Ticket[] = [];
   const proposals: Proposal[] = [];
@@ -544,7 +576,7 @@ function seed(): DB {
     seedMessage(spiceServer, 'general', null, 'Scope Guard', 'Possible scope change detected', 41, 'scope_flag', flag),
   );
 
-  /* 4 · Active project where the user is the freelancer */
+  /* 4 · Active project where the user is the freelancer (accepted proposal, ready for the Workspace) */
   const yoga = seedBrief(
     'Booking website for our yoga studio called Prana Flow: class schedule, online booking, login for members, and email reminders. Budget ₹55,000, launch by 10 Feb. Built with React and Supabase. Logo ready from us and we will provide photos. Two revision rounds.',
     'client-neha',
@@ -556,12 +588,13 @@ function seed(): DB {
   yogaTicket.server_id = yogaServer.id;
   tickets.push(yogaTicket);
   servers.push(yogaServer);
+  proposals.push({ id: uid('prp'), ticket_id: yogaTicket.id, freelancer_id: ME, freelancer_name: ME_NAME, price: 52000, timeline_days: 45, note: 'React and Supabase, weekly demos, reminders via email.', assumptions: [], status: 'accepted', created_at: isoFromNow(-6 * DAY), rating: 0, completion_rate: 0, reviews_count: 0, is_demo: true });
   messages.push(
     seedMessage(yogaServer, 'general', 'client-neha', 'Neha Kapoor', 'Welcome aboard! Member login is accepted and class schedule is now in progress.', 60 * 24 * 4),
     seedMessage(yogaServer, 'general', ME, ME_NAME, 'Thanks Neha. I will post progress here and upload builds in #deliverables.', 60 * 24 * 4 - 15),
   );
 
-  /* 5 · Open tickets from other clients (the freelancer job board) */
+  /* 5 · Open tickets from other clients (the freelancer Find Work board) */
   const board: Array<{ text: string; client: string; name: string; skills: string[]; min: number; max: number; days: number; ago: number }> = [
     { text: 'Looking for a mobile app (Android and iOS) for our home-cooked meals delivery in Pune. Customers log in with phone OTP, browse chefs, and place orders. Chefs need a dashboard to accept orders. We want it clean and fast. Budget ₹2,50,000 to ₹3,00,000. Need a beta in 3 months. Flutter preferred.', client: 'client-rahul', name: 'Rahul Verma', skills: ['Flutter', 'Firebase', 'UI/UX'], min: 250000, max: 300000, days: 90, ago: 5 * HOUR },
     { text: 'Landing page for our fintech startup called Finwise with a waitlist form and email notifications. It should look premium and clean. Around ₹25,000. Need it in 2 weeks. SEO is important. Maybe a blog later.', client: 'client-maya', name: 'Maya Kulkarni', skills: ['Webflow', 'Figma', 'SEO'], min: 20000, max: 30000, days: 14, ago: 1 * DAY },
@@ -576,10 +609,14 @@ function seed(): DB {
     brief.ticket_id = t.id;
     tickets.push(t);
     const f = FREELANCERS[(i * 3 + 2) % FREELANCERS.length];
-    proposals.push({ id: uid('prp'), ticket_id: t.id, freelancer_id: f.id, freelancer_name: f.name, price: Math.round((b.min + b.max) / 2 / 500) * 500, timeline_days: Math.round(b.days * 0.8), note: 'Happy to take this on.', status: 'pending', created_at: isoFromNow(-b.ago / 2), rating: f.rating, completion_rate: f.completion_rate, reviews_count: f.reviews_count, is_demo: true });
+    const price = Math.round((b.min + b.max) / 2 / 500) * 500;
+    // Another freelancer has applied to every ticket, so "N other freelancers applied" has something to show.
+    proposals.push({ id: uid('prp'), ticket_id: t.id, freelancer_id: f.id, freelancer_name: f.name, price, timeline_days: Math.round(b.days * 0.8), note: 'Happy to take this on.', status: 'pending', created_at: isoFromNow(-b.ago / 2), rating: f.rating, completion_rate: f.completion_rate, reviews_count: f.reviews_count, is_demo: true });
+    // The user has already applied to the first one, so the Applied filter is populated.
+    if (i === 0) proposals.push({ id: uid('prp'), ticket_id: t.id, freelancer_id: ME, freelancer_name: ME_NAME, price: price - 10000, timeline_days: b.days, note: 'Flutter with Firebase auth, clean chef dashboard, beta in 10 weeks.', assumptions: [], status: 'pending', created_at: isoFromNow(-2 * HOUR), rating: 0, completion_rate: 0, reviews_count: 0, is_demo: true });
   });
 
-  return { v: 3, briefs, tickets, proposals, servers, messages, reviews, disputes: [], invites: [] };
+  return { v: 4, briefs, tickets, proposals, servers, messages, reviews, disputes: [], invites: [], plans: [] };
 }
 
 /* ───────── shared internals ───────── */
@@ -614,34 +651,6 @@ function postSystem(server: ProjectServer, text: string, kind: ChannelKind = 'ge
   return m;
 }
 
-function generateDemoProposals(ticket: Ticket): void {
-  const tokens = tokenize(`${ticket.skills.join(' ')} ${ticket.title}`);
-  const top = rankFreelancers(tokens, {}).filter((r) => !r.is_new_talent).slice(0, 3);
-  const mid = (ticket.budget_min + ticket.budget_max) / 2;
-  const notes = [
-    'I have delivered similar scopes before and can start next week. Weekly demos included.',
-    'I would clarify the open questions in the brief first, then fix scope and milestones.',
-    'Lean approach: core features first, polish after the first release.',
-  ];
-  top.forEach((r, i) => {
-    db().proposals.push({
-      id: uid('prp'),
-      ticket_id: ticket.id,
-      freelancer_id: r.id,
-      freelancer_name: r.name,
-      price: Math.round((mid * [0.92, 1, 1.08][i]) / 500) * 500,
-      timeline_days: [28, 35, 45][i],
-      note: notes[i],
-      status: 'pending',
-      created_at: new Date(Date.now() - (i + 1) * 20 * 60_000).toISOString(),
-      rating: r.rating,
-      completion_rate: r.breakdown.completion_rate,
-      reviews_count: r.reviews_count,
-      is_demo: true,
-    });
-  });
-}
-
 function publishTicket(ticket: Ticket, brief: Brief): void {
   const openCount = db().tickets.filter((t) => isMine(t.client_id) && t.status === 'open' && t.id !== ticket.id).length;
   if (openCount >= 5) throw new Error('You already have 5 open tickets. Close or cancel one before publishing another.');
@@ -651,7 +660,6 @@ function publishTicket(ticket: Ticket, brief: Brief): void {
   ticket.counts = countItems(brief.items);
   brief.status = 'published';
   brief.ticket_id = ticket.id;
-  if (!db().proposals.some((p) => p.ticket_id === ticket.id)) generateDemoProposals(ticket);
 }
 
 function refreshServerState(server: ProjectServer): void {
@@ -662,6 +670,77 @@ function refreshServerState(server: ProjectServer): void {
     const ticket = db().tickets.find((t) => t.id === server.ticket_id);
     if (ticket) ticket.status = 'closed';
     emit({ type: 'insert', message: postSystem(server, 'All milestones are accepted. This project is complete and reviews are now open.') });
+  }
+}
+
+/* ───────── plan helpers ───────── */
+
+function latestPlan(serverId: string): ProjectPlan | null {
+  return db().plans.find((p) => p.server_id === serverId) ?? null;
+}
+
+function ensureProgressChannel(server: ProjectServer): Channel {
+  const found = server.channels.find((c) => c.kind === 'progress');
+  if (found) return found;
+  const ch: Channel = { id: uid('ch'), server_id: server.id, name: 'progress', kind: 'progress', read_only: false };
+  const at = Math.max(1, server.channels.findIndex((c) => c.kind === 'general') + 1);
+  server.channels.splice(at, 0, ch);
+  return ch;
+}
+
+function applyPlanEdit(serverId: string, input: PlanSaveInput, strict: boolean): ProjectPlan {
+  const server = findServer(serverId);
+  const plan = latestPlan(serverId);
+  if (!plan) throw new Error('Generate the plan first');
+  if (!isMine(server.freelancer_id)) throw new Error('Only the freelancer on this project can edit the plan');
+  if (plan.status === 'pending_client' || plan.status === 'accepted') throw new Error('The plan is with the client or accepted, so it is locked');
+  const months = normalizeMonths(input.months);
+  if (months.length === 0 || months.some((m) => m.tasks.length === 0)) throw new Error('Every month needs at least one task');
+  if (months.length > 12) throw new Error('A plan can span at most 12 months');
+  const cost = estimateCost(months, unresolvedCount(plan.summary));
+  const changedPlan = planDiffers(months, plan.baseline);
+  const finalCost = input.final_cost == null ? cost.total : Math.round(input.final_cost);
+  if (strict) {
+    if (changedPlan && input.plan_note.trim().length < 20) throw new Error('Explain your approach for the plan changes (at least 20 characters)');
+    if (finalCost !== cost.total && input.cost_note.trim().length < 20) throw new Error('Explain why your price differs from the estimate (at least 20 characters)');
+  }
+  plan.months = months;
+  plan.cost = cost;
+  plan.final_cost = finalCost;
+  plan.plan_note = input.plan_note.trim();
+  plan.cost_note = input.cost_note.trim();
+  plan.status = 'draft';
+  plan.updated_at = new Date().toISOString();
+  return plan;
+}
+
+/** Accepted plan => milestones carry the plan's due dates, and extra plan milestones are added. */
+function applyPlanToMilestones(server: ProjectServer, plan: ProjectPlan): void {
+  for (const month of plan.months) {
+    for (const pm of month.milestones) {
+      const existing = server.milestones.find((m) => (pm.deliverable_id && m.deliverable_id === pm.deliverable_id) || m.title === pm.title);
+      if (existing) {
+        existing.due_date = pm.due_date;
+      } else {
+        const ms: Milestone = {
+          id: uid('ms'),
+          server_id: server.id,
+          deliverable_id: pm.deliverable_id ?? null,
+          title: pm.title,
+          status: 'pending',
+          due_date: pm.due_date,
+          submission_note: null,
+          submission_url: null,
+          revision_count: 0,
+          max_revisions: 2,
+          submitted_at: null,
+          auto_accept_at: null,
+          accepted_at: null,
+        };
+        server.milestones.push(ms);
+        emitServerMilestone(server.id, ms);
+      }
+    }
   }
 }
 
@@ -710,7 +789,9 @@ export const mock = {
   tickets: {
     async list(f: TicketFilters): Promise<Ticket[]> {
       await delay(250);
-      let rows = db().tickets.filter((t) => (f.mine ? isMine(t.client_id) : t.status === 'open' && !isMine(t.client_id)));
+      // The board shows other clients' tickets (sample ones only when Demo data is on) and tickets created in this browser,
+      // so one person can publish as a client and apply as a freelancer. Seeded tickets owned by the user stay off it.
+      let rows = db().tickets.filter((t) => (f.mine ? isMine(t.client_id) : t.status === 'open' && !(t.is_demo && isMine(t.client_id))));
       if (f.q) {
         const q = f.q.toLowerCase();
         rows = rows.filter((t) => `${t.title} ${t.summary} ${t.skills.join(' ')}`.toLowerCase().includes(q));
@@ -799,7 +880,7 @@ export const mock = {
       await delay(500);
       const t = db().tickets.find((x) => x.id === id);
       if (!t || t.status !== 'open') throw new Error('This ticket is no longer open for proposals');
-      if (isMine(t.client_id)) throw new Error('You cannot propose on your own ticket');
+      // Demo mode has a single browser user who can switch between client and freelancer, so self-bids are allowed here.
       if (db().proposals.some((p) => p.ticket_id === id && isMine(p.freelancer_id) && p.status !== 'withdrawn')) {
         throw new Error('You have already submitted a proposal');
       }
@@ -841,7 +922,7 @@ export const mock = {
       db().servers.push(server);
       const general = server.channels[0];
       db().messages.push(
-        { id: uid('msg'), channel_id: general.id, sender_id: null, sender_name: 'BriefReady', kind: 'system', body: `Project server created (Brief v1). ${server.milestones.length} deliverable milestones were created from the verified brief. Requirements are pinned in #requirements.`, meta: null, created_at: new Date().toISOString() },
+        { id: uid('msg'), channel_id: general.id, sender_id: null, sender_name: 'BriefReady', kind: 'system', body: `Project server created (Brief v1). ${server.milestones.length} deliverable milestones were created from the verified brief. Requirements are pinned in #requirements. Plan and progress live in #progress.`, meta: null, created_at: new Date().toISOString() },
       );
       save();
       return out(server);
@@ -1234,4 +1315,146 @@ export const mock = {
       return out(r);
     },
   },
+  freelancer: {
+    async jobs(): Promise<FreelancerJob[]> {
+      await delay(250);
+      const mine = db().proposals.filter((p) => isMine(p.freelancer_id) && p.status !== 'withdrawn');
+      const jobs: FreelancerJob[] = [];
+      for (const p of mine) {
+        const t = db().tickets.find((x) => x.id === p.ticket_id);
+        if (!t) continue;
+        const view = ticketView(t, false);
+        jobs.push({
+          ticket: view,
+          proposal: p,
+          server_id: p.status === 'accepted' ? (t.server_id ?? null) : null,
+          other_applicants: Math.max(0, view.proposals_count - 1),
+        });
+      }
+      jobs.sort((a, b) => +new Date(b.proposal.created_at) - +new Date(a.proposal.created_at));
+      return out(jobs);
+    },
+  },
+
+  plans: {
+    async ensureChannels(serverId: string): Promise<void> {
+      ensureProgressChannel(findServer(serverId));
+      save();
+    },
+    async get(serverId: string): Promise<ProjectPlan | null> {
+      await delay(150);
+      return out(latestPlan(serverId));
+    },
+    async generate(serverId: string): Promise<ProjectPlan> {
+      await delay(700);
+      const server = findServer(serverId);
+      if (!isMine(server.freelancer_id)) throw new Error('Only the freelancer on this project can generate the plan');
+      const existing = latestPlan(serverId);
+      if (existing && (existing.status === 'pending_client' || existing.status === 'accepted')) {
+        throw new Error('This plan is already with the client or accepted and can no longer be regenerated');
+      }
+      ensureProgressChannel(server);
+      const proposal = db().proposals.find((p) => p.ticket_id === server.ticket_id && p.status === 'accepted');
+      const { months, cost } = generatePlan(server.brief, { timelineDays: proposal?.timeline_days ?? null });
+      const now = new Date().toISOString();
+      const plan: ProjectPlan = {
+        id: existing?.id ?? uid('plan'),
+        server_id: serverId,
+        version: (existing?.version ?? 0) + 1,
+        status: 'draft',
+        summary: buildSummary(server.brief),
+        months,
+        cost,
+        final_cost: cost.total,
+        baseline: { months: baselineOf(months), total_cost: cost.total },
+        plan_note: '',
+        cost_note: '',
+        client_feedback: null,
+        assets: null,
+        created_at: existing?.created_at ?? now,
+        updated_at: now,
+        submitted_at: null,
+        decided_at: null,
+      };
+      db().plans = db().plans.filter((p) => p.server_id !== serverId);
+      db().plans.push(plan);
+      save();
+      return out(plan);
+    },
+    async save(serverId: string, input: PlanSaveInput): Promise<ProjectPlan> {
+      await delay(300);
+      return out(applyPlanEdit(serverId, input, false));
+    },
+    async submit(serverId: string, input: PlanSaveInput): Promise<ProjectPlan> {
+      await delay(500);
+      const plan = applyPlanEdit(serverId, input, true);
+      plan.status = 'pending_client';
+      plan.submitted_at = new Date().toISOString();
+      plan.client_feedback = null;
+      const server = findServer(serverId);
+      const total = plan.final_cost;
+      const lines = [
+        `${server.freelancer_name} sent plan v${plan.version} for approval: ${plan.months.length} month${plan.months.length === 1 ? '' : 's'}, ₹${total.toLocaleString('en-IN')}.`,
+        plan.plan_note ? `Approach: ${plan.plan_note}` : '',
+        plan.cost_note ? `Pricing: ${plan.cost_note}` : '',
+      ].filter(Boolean);
+      emit({ type: 'insert', message: postSystem(server, lines.join('\n'), 'progress') });
+      save();
+      return out(plan);
+    },
+    async respond(serverId: string, action: 'accept' | 'request_changes', feedback: string): Promise<ProjectPlan> {
+      await delay(500);
+      const server = findServer(serverId);
+      const plan = latestPlan(serverId);
+      if (!plan || plan.status !== 'pending_client') throw new Error('There is no plan waiting for a decision');
+      // Demo mode skips the client-only check so a freelancer can simulate the client's answer. The real API enforces it.
+      plan.decided_at = new Date().toISOString();
+      plan.updated_at = plan.decided_at;
+      if (action === 'request_changes') {
+        if (feedback.trim().length < 5) throw new Error('Tell the freelancer what to change');
+        plan.status = 'changes_requested';
+        plan.client_feedback = feedback.trim();
+        emit({ type: 'insert', message: postSystem(server, `Client asked for changes to plan v${plan.version}: ${plan.client_feedback}`, 'progress') });
+      } else {
+        plan.status = 'accepted';
+        plan.client_feedback = feedback.trim() || null;
+        server.price = plan.final_cost;
+        server.agreed_price = plan.final_cost;
+        applyPlanToMilestones(server, plan);
+        const ticket = db().tickets.find((t) => t.id === server.ticket_id);
+        if (ticket && ticket.status === 'assigned') ticket.status = 'in_progress';
+        const roadmap = plan.months
+          .map((m) => `Month ${m.month} (${m.start_date} to ${m.end_date}): ${m.milestones.map((x) => `${x.title} by ${x.due_date}`).join(', ') || m.title}`)
+          .join('\n');
+        emit({ type: 'insert', message: postSystem(server, `Client accepted plan v${plan.version} at ₹${plan.final_cost.toLocaleString('en-IN')}. Milestones are now tracked here.\n${roadmap}`, 'progress') });
+      }
+      save();
+      return out(plan);
+    },
+    async generateAssets(serverId: string): Promise<PlanAssets> {
+      await delay(700);
+      const server = findServer(serverId);
+      const plan = latestPlan(serverId);
+      if (!plan || plan.status !== 'accepted') throw new Error('Diagrams and the build prompt unlock once the client accepts the plan');
+      const prompt = plan.assets?.prompt.improved ? plan.assets.prompt.text : undefined;
+      const assets = buildAssets(server.brief, plan.months, prompt);
+      if (plan.assets?.prompt.improved) assets.prompt = plan.assets.prompt;
+      plan.assets = assets;
+      save();
+      return out(assets);
+    },
+    async improvePrompt(serverId: string, text: string): Promise<PlanAssets['prompt']> {
+      await delay(500);
+      const server = findServer(serverId);
+      const plan = latestPlan(serverId);
+      if (!plan || plan.status !== 'accepted') throw new Error('Prompts unlock once the client accepts the plan');
+      if (text.trim().length < 3) throw new Error('Write a prompt first');
+      const res = improvePrompt(text, buildPrompt(server.brief, plan.months));
+      const prompt = { text: res.text, improved: true, changes: res.changes, original: text };
+      plan.assets = { ...(plan.assets ?? buildAssets(server.brief, plan.months)), prompt };
+      save();
+      return out(prompt);
+    },
+  },
 };
+
