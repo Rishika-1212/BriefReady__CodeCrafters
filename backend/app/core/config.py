@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     api_prefix: str = "/api/v1"
     cors_origins: str = "http://localhost:5173"
-    cors_origin_regex: str = r"https://([a-z0-9-]+\.)*vercel\.app"
+    cors_origin_regex: str = r"https://briefready(-[a-z0-9-]+)?\.vercel\.app"
 
     # --- supabase ---
     supabase_url: str
