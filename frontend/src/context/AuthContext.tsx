@@ -39,10 +39,15 @@ function readStored<T>(key: string): T | null {
   }
 }
 
-function mapUser(u: User): AppUser {
+export function mapUser(u: User): AppUser {
   const meta = (u.user_metadata ?? {}) as Record<string, unknown>;
   const stored = localStorage.getItem(PENDING_ROLE_KEY);
-  const role: Role = meta.role === 'freelancer' || meta.role === 'client' ? meta.role : stored === 'freelancer' ? 'freelancer' : 'client';
+  const role: Role =
+    meta.role === 'admin' || meta.role === 'freelancer' || meta.role === 'client'
+      ? meta.role
+      : stored === 'freelancer'
+        ? 'freelancer'
+        : 'client';
   const isGuest = Boolean(u.is_anonymous);
   const metaName = [meta.display_name, meta.full_name, meta.name].find((v): v is string => typeof v === 'string' && v.length > 0);
   const name = metaName ?? (isGuest ? `Guest ${u.id.slice(0, 4)}` : (u.email?.split('@')[0] ?? 'Member'));

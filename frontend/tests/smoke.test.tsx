@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import App from '../src/App';
 import { AuthProvider } from '../src/context/AuthContext';
@@ -26,7 +26,11 @@ const T = { timeout: 8000 };
 async function guestIn(role: 'client' | 'freelancer' = 'client') {
   if (role === 'freelancer') fireEvent.click(screen.getByRole('button', { name: /Freelancer/ }));
   fireEvent.click(await screen.findByRole('button', { name: /Continue as Guest/ }));
-  await screen.findByText('Clarity before commitment.', undefined, T);
+  if (role === 'freelancer') {
+    await screen.findAllByRole('button', { name: /Browse Open Briefs/ }, T);
+  } else {
+    await screen.findByText('Clarity before commitment.', undefined, T);
+  }
 }
 
 describe('BriefReady smoke', () => {
@@ -89,8 +93,9 @@ describe('BriefReady smoke', () => {
     mount('/login');
     await guestIn('freelancer');
     window.history.pushState({}, '', '/');
+    cleanup();
     mount('/tickets', 'freelancer');
-    await screen.findByText('Verified job board', undefined, T);
+    await screen.findByRole('heading', { name: 'Open Briefs & Jobs' }, T);
     const cards = await screen.findAllByRole('button', { name: /Readiness|ready/ }).catch(() => []);
     void cards;
     fireEvent.click((await screen.findAllByText(/Landing Page for Finwise|Finwise/))[0]);
