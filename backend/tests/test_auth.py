@@ -78,3 +78,92 @@ def test_guest_and_unverified_email_blocked_from_publishing_and_proposing(client
         headers={"Authorization": f"Bearer {unverified_tok}"},
     )
     assert r_prop.status_code == 403
+
+
+# --------------------------------------------------------------------------- admin authorization
+DISPUTE_ID = "0b6f1c3e-6c2d-4f6c-9a11-3f5a2b7c9d01"
+
+
+def _stub_profile_role(monkeypatch, role):
+    """`require_admin` reads `public.profiles.role`; stub that single lookup."""
+    import app.core.auth as auth_mod
+
+    calls = []
+
+    async def fake_fetchval(sql, *args):
+        calls.append((sql, args))
+        assert "public.profiles" in sql
+        return role
+
+    monkeypatch.setattr(auth_mod.db, "fetchval", fake_fetchval)
+    return calls
+
+
+def _stub_dispute_service(monkeypatch):
+    from datetime import datetime, timezone
+    from uuid import UUID
+
+    import app.modules.tickets.service as svc
+    from app.modules.tickets.schemas import DisputeOut
+
+    def dispute(**over):
+        base = dict(id=UUID(DISPUTE_ID), ticket_id=UUID(SUB), raised_by=UUID(SUB), reason="Late delivery",
+                    status="open", created_at=datetime.now(timezone.utc))
+        base.update(over)
+        return DisputeOut(**base)
+
+    async def list_disputes(status_=None):
+        return [dispute()]
+
+    async def resolve_dispute(dispute_id, admin_id, body):
+        return dispute(status="resolved", resolution=body.resolution, resolution_note=body.note, resolved_by=admin_id)
+
+    monkeypatch.setattr(svc, "list_disputes", list_disputes)
+    monkeypatch.setattr(svc, "resolve_dispute", resolve_dispute)
+
+
+def _admin_calls(client, tok):
+    h = {"Authorization": f"Bearer {tok}"}
+    return (
+        client.get("/api/v1/admin/disputes", headers=h),
+        client.post(f"/api/v1/admin/disputes/{DISPUTE_ID}/resolve", json={"resolution": "resume", "note": "Back on track"}, headers=h),
+    )
+
+
+@pytest.mark.parametrize("profile_role", ["client", "freelancer", None])
+def test_non_admin_profiles_get_403_on_admin_api(client, monkeypatch, profile_role):
+    _stub_profile_role(monkeypatch, profile_role)
+    _stub_dispute_service(monkeypatch)
+    for r in _admin_calls(client, token()):
+        assert r.status_code == 403
+        assert r.json()["detail"] == "Admin privileges required"
+
+
+def test_jwt_claims_cannot_forge_admin(client, monkeypatch):
+    """Admin-looking JWT claims / user_metadata are ignored; only profiles.role counts."""
+    _stub_profile_role(monkeypatch, "client")
+    _stub_dispute_service(monkeypatch)
+    forged = token(role="admin", user_metadata={"role": "admin"}, app_metadata={"role": "admin"})
+    for r in _admin_calls(client, forged):
+        assert r.status_code == 403
+
+
+def test_admin_profile_can_list_and_resolve_disputes(client, monkeypatch):
+    calls = _stub_profile_role(monkeypatch, "admin")
+    _stub_dispute_service(monkeypatch)
+    listed, resolved = _admin_calls(client, token())
+    assert listed.status_code == 200 and listed.json()[0]["id"] == DISPUTE_ID
+    assert resolved.status_code == 200
+    assert resolved.json()["status"] == "resolved" and resolved.json()["resolved_by"] == SUB
+    assert all(args == (__import__("uuid").UUID(SUB),) for _, args in calls)
+
+
+@pytest.mark.parametrize("bad", [
+    lambda: token(exp=int(time.time()) - 600),
+    lambda: "not.a.jwt",
+])
+def test_expired_or_invalid_session_gets_401_on_admin_api(client, monkeypatch, bad):
+    calls = _stub_profile_role(monkeypatch, "admin")
+    for r in _admin_calls(client, bad()):
+        assert r.status_code == 401
+    assert calls == []  # rejected before any role lookup

@@ -4,7 +4,7 @@ import { Database, LogOut, RefreshCw, UserRound } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { API_BASE_URL, getApiMode, subscribeApiMode } from '../../lib/api';
 import { resetMockData } from '../../lib/mockFallback';
-import { ROLE_HOME, canAccessPath } from '../../lib/roleConfig';
+import { ROLE_HOME, canAccessPath, roleSwitchOptions } from '../../lib/roleConfig';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import { Avatar, Button, Card, Pill, Segmented } from '../../components/ui/primitives';
 import { useToast } from '../../components/ui/Toast';
@@ -19,7 +19,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 }
 
 export default function SettingsPage() {
-  const { user, viewRole, setViewRole, signOut } = useAuth();
+  const { user, viewRole, isAdmin, canPreviewAdmin, setViewRole, signOut } = useAuth();
   const mode = useSyncExternalStore(subscribeApiMode, getApiMode, getApiMode);
   const navigate = useNavigate();
   const location = useLocation();
@@ -44,22 +44,20 @@ export default function SettingsPage() {
         <div className="mt-4">
           <Row label="Signed up as">{user?.role === 'admin' ? 'Admin' : user?.role === 'client' ? 'Client' : 'Freelancer'}</Row>
           <Row label="Currently viewing as">
-            <Segmented
-              size="sm"
-              value={viewRole}
-              onChange={(r) => {
-                setViewRole(r);
-                toast.info(`Now viewing as ${r}.`);
-                if (r === 'admin' || !canAccessPath(r, location.pathname)) {
-                  navigate(ROLE_HOME[r], { replace: true });
-                }
-              }}
-              options={[
-                { value: 'client', label: 'Client' },
-                { value: 'freelancer', label: 'Freelancer' },
-                { value: 'admin', label: 'Admin' },
-              ]}
-            />
+            {isAdmin ? 'Admin' : (
+              <Segmented
+                size="sm"
+                value={viewRole}
+                onChange={(r) => {
+                  setViewRole(r);
+                  toast.info(`Now viewing as ${r}.`);
+                  if (r === 'admin' || !canAccessPath(r, location.pathname)) {
+                    navigate(ROLE_HOME[r], { replace: true });
+                  }
+                }}
+                options={roleSwitchOptions(canPreviewAdmin)}
+              />
+            )}
           </Row>
           <Row label="Session">{user?.isLocal ? 'Local demo session' : 'Supabase'}</Row>
         </div>

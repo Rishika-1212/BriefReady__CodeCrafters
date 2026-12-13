@@ -73,6 +73,26 @@ foreach ($f in Get-ChildItem supabase\migrations\*.sql | Sort-Object Name) {
 psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f supabase\seed.sql
 ```
 
+### 4b. Admin Login (local / demo only)
+
+Admins sign in from the **Admin** card on the login page (email + password only; no sign-up, Google or guest).
+Admin rights come exclusively from `public.profiles.role = 'admin'`, which the backend `require_admin`
+dependency checks on every `/api/v1/admin/*` call. Sign-up metadata can never grant admin.
+
+Create or promote the admin account (uses `SUPABASE_SECRET_KEY` + `DATABASE_URL` from `backend/.env`, server-side only):
+
+```powershell
+.\backend\venv\Scripts\python.exe backend\scripts\create_admin.py            # idempotent
+.\backend\venv\Scripts\python.exe backend\scripts\create_admin.py --reset-password
+```
+
+With `APP_ENV=development` (the default) and no overrides this creates **`admin@gmail.com` / `admin123`**.
+Set `ADMIN_EMAIL` / `ADMIN_PASSWORD` in `backend/.env` to change them; any other `APP_ENV` *requires* them.
+The demo password is weak: never use it on a shared or production project.
+
+Manual alternative: Supabase Dashboard → Authentication → Add user (auto-confirm), then
+`update public.profiles set role = 'admin' where id = '<user uuid>';`
+
 ### 5. Run the Full Development Stack
 
 ```powershell

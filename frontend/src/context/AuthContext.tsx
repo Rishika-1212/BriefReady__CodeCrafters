@@ -1,8 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import { resetMockData, setMockUser } from '../lib/mockFallback';
-import { setGuestDemoMode } from '../lib/api';
+import { getApiMode, setGuestDemoMode, subscribeApiMode } from '../lib/api';
 import { uid } from '../lib/utils';
 import type { AppUser, Role } from '../types';
 
@@ -22,8 +22,13 @@ interface AuthContextValue {
   user: AppUser | null;
   loading: boolean;
   viewRole: Role;
+  /** True only for a Supabase account whose `public.profiles.role` is 'admin' (UX hint; the API enforces it). */
+  isAdmin: boolean;
+  /** Admin view may render: a verified admin, or the mock-only demo preview (no live API calls). */
+  canPreviewAdmin: boolean;
   setViewRole: (role: Role) => void;
   signInWithEmail: (email: string, password: string) => Promise<void>;
+  signInAsAdmin: (email: string, password: string) => Promise<void>;
   signUpWithEmail: (input: SignUpInput) => Promise<{ needsConfirmation: boolean }>;
   signInWithGoogle: (role: Role) => Promise<void>;
   continueAsGuest: (role: Role) => Promise<{ usedLocalFallback: boolean }>;
@@ -41,10 +46,35 @@ function readStored<T>(key: string): T | null {
   }
 }
 
-function mapUser(u: User): AppUser {
+/** Browser-stored roles are user-editable: never let them yield 'admin'. */
+function nonAdminRole(value: unknown): Role {
+  return value === 'freelancer' ? 'freelancer' : 'client';
+}
+
+/** Local/guest users live in web storage, so clamp any tampered role. */
+export function sanitizeStoredUser(u: AppUser | null): AppUser | null {
+  return u ? { ...u, role: nonAdminRole(u.role) } : null;
+}
+
+/** Reads the caller's role from `public.profiles` (RLS-readable, never client-writable). */
+async function fetchProfileRole(userId: string): Promise<string | null> {
+  if (!supabase) return null;
+  try {
+    const { data, error } = await supabase.from('profiles').select('role').eq('id', userId).maybeSingle();
+    if (error) return null;
+    return typeof data?.role === 'string' ? data.role : null;
+  } catch {
+    return null;
+  }
+}
+
+function mapUser(u: User, profileRole?: string | null): AppUser {
   const meta = (u.user_metadata ?? {}) as Record<string, unknown>;
   const stored = localStorage.getItem(PENDING_ROLE_KEY);
-  const role: Role = meta.role === 'freelancer' || meta.role === 'client' ? meta.role : stored === 'freelancer' ? 'freelancer' : 'client';
+  const role: Role =
+    profileRole === 'admin' && !u.is_anonymous
+      ? 'admin'
+      : meta.role === 'freelancer' || meta.role === 'client' ? meta.role : nonAdminRole(stored);
   const isGuest = Boolean(u.is_anonymous);
   const metaName = [meta.display_name, meta.full_name, meta.name].find((v): v is string => typeof v === 'string' && v.length > 0);
   const name = metaName ?? (isGuest ? `Guest ${u.id.slice(0, 4)}` : (u.email?.split('@')[0] ?? 'Member'));
@@ -56,7 +86,7 @@ function makeLocalUser(opts: { email?: string; name?: string; role: Role; guest:
     id: `local-${uid('u').slice(2)}`,
     email: opts.email ?? null,
     name: opts.name ?? (opts.guest ? `Guest ${uid('g').slice(2, 6)}` : (opts.email?.split('@')[0] ?? 'Member')),
-    role: opts.role,
+    role: nonAdminRole(opts.role),
     isGuest: opts.guest,
     isLocal: true,
   };
@@ -80,8 +110,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let alive = true;
-    const local = readStored<AppUser>(LOCAL_KEY);
-    const guest = readStoredFromSession<AppUser>(GUEST_KEY);
+    const local = sanitizeStoredUser(readStored<AppUser>(LOCAL_KEY));
+    const guest = sanitizeStoredUser(readStoredFromSession<AppUser>(GUEST_KEY));
     // Older builds stored guests permanently and authenticated them with Supabase.
     if (local?.isGuest) localStorage.removeItem(LOCAL_KEY);
     if (guest) setUser(guest);
@@ -98,21 +128,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (data.session?.user?.is_anonymous) {
         await sb.auth.signOut();
         setUser(guest);
-      } else setUser(data.session?.user ? mapUser(data.session.user) : (guest ?? local));
+      } else if (data.session?.user) {
+        const sessionUser = data.session.user;
+        const profileRole = await fetchProfileRole(sessionUser.id);
+        if (!alive) return;
+        setUser(mapUser(sessionUser, profileRole));
+      } else setUser(guest ?? local);
       setLoading(false);
     });
 
     const { data: sub } = sb.auth.onAuthStateChange((event, session) => {
       if (!alive) return;
       if (session?.user) {
-        const mapped = mapUser(session.user);
-        setUser(mapped);
+        const sessionUser = session.user;
+        const mapped = mapUser(sessionUser);
+        // Token refreshes etc. must not drop a role already verified from `profiles`.
+        setUser((prev) => (prev && prev.id === mapped.id && prev.role === 'admin' ? { ...mapped, role: 'admin' } : mapped));
+        if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
+          // Deferred: calling Supabase inside this callback can deadlock supabase-js.
+          setTimeout(() => {
+            void fetchProfileRole(sessionUser.id).then((profileRole) => {
+              if (!alive) return;
+              setUser((prev) => (prev && prev.id === sessionUser.id ? mapUser(sessionUser, profileRole) : prev));
+            });
+          }, 0);
+        }
         const meta = (session.user.user_metadata ?? {}) as Record<string, unknown>;
         if (event === 'SIGNED_IN' && !meta.role && localStorage.getItem(PENDING_ROLE_KEY)) {
           void sb.auth.updateUser({ data: { role: mapped.role } });
         }
       } else if (event === 'SIGNED_OUT') {
-        setUser(readStoredFromSession<AppUser>(GUEST_KEY) ?? readStored<AppUser>(LOCAL_KEY));
+        setUser(sanitizeStoredUser(readStoredFromSession<AppUser>(GUEST_KEY) ?? readStored<AppUser>(LOCAL_KEY)));
       }
     });
     return () => {
@@ -121,7 +167,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const viewRole: Role = storedView ?? user?.role ?? 'client';
+  const apiMode = useSyncExternalStore(subscribeApiMode, getApiMode, getApiMode);
+  const isAdmin = Boolean(user && user.role === 'admin' && !user.isLocal && !user.isGuest);
+  const canPreviewAdmin = isAdmin || apiMode === 'demo';
+  // Verified admins are locked to the admin view; others only reach it as a mock-only demo preview.
+  const viewRole: Role = isAdmin
+    ? 'admin'
+    : storedView === 'admin'
+      ? (canPreviewAdmin ? 'admin' : nonAdminRole(user?.role))
+      : (storedView ?? nonAdminRole(user?.role));
 
   useEffect(() => {
     setMockUser(user ? { id: user.id, name: user.name, isGuest: Boolean(user.isGuest) } : null);
@@ -137,7 +191,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (email: string, password: string) => {
       resetView();
       if (!supabase) {
-        setUser(makeLocalUser({ email, role: (localStorage.getItem(PENDING_ROLE_KEY) as Role | null) ?? 'client', guest: false }));
+        setUser(makeLocalUser({ email, role: nonAdminRole(localStorage.getItem(PENDING_ROLE_KEY)), guest: false }));
         return;
       }
       const { error } = await supabase.auth.signInWithPassword({ email, password });
@@ -146,8 +200,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [resetView],
   );
 
+  const signInAsAdmin = useCallback(
+    async (email: string, password: string) => {
+      resetView();
+      if (!supabase) throw new Error('Admin login needs Supabase. Add your Supabase keys to .env.');
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) throw new Error(error.message);
+      const profileRole = await fetchProfileRole(data.user.id);
+      if (profileRole !== 'admin') {
+        await supabase.auth.signOut();
+        throw new Error('This account does not have admin access.');
+      }
+      setUser(mapUser(data.user, profileRole));
+    },
+    [resetView],
+  );
+
   const signUpWithEmail = useCallback(
     async ({ email, password, name, role }: SignUpInput) => {
+      if (role === 'admin') throw new Error('Admin accounts cannot be created from the app.');
       resetView();
       localStorage.setItem(PENDING_ROLE_KEY, role);
       if (!supabase) {
@@ -162,6 +233,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const signInWithGoogle = useCallback(async (role: Role) => {
+    if (role === 'admin') throw new Error('Admins sign in with email and password.');
     if (!supabase) throw new Error('Google sign-in needs Supabase. Add your keys to .env, or continue as a guest.');
     localStorage.setItem(PENDING_ROLE_KEY, role);
     const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin } });
@@ -170,6 +242,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const continueAsGuest = useCallback(
     async (role: Role) => {
+      if (role === 'admin') throw new Error('Guest sessions cannot sign in as admin.');
       resetView();
       localStorage.setItem(PENDING_ROLE_KEY, role);
       setUser(makeLocalUser({ role, guest: true }));
@@ -189,8 +262,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [resetView, user]);
 
   const value = useMemo<AuthContextValue>(
-    () => ({ user, loading, viewRole, setViewRole, signInWithEmail, signUpWithEmail, signInWithGoogle, continueAsGuest, signOut }),
-    [user, loading, viewRole, setViewRole, signInWithEmail, signUpWithEmail, signInWithGoogle, continueAsGuest, signOut],
+    () => ({ user, loading, viewRole, isAdmin, canPreviewAdmin, setViewRole, signInWithEmail, signInAsAdmin, signUpWithEmail, signInWithGoogle, continueAsGuest, signOut }),
+    [user, loading, viewRole, isAdmin, canPreviewAdmin, setViewRole, signInWithEmail, signInAsAdmin, signUpWithEmail, signInWithGoogle, continueAsGuest, signOut],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

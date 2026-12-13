@@ -2,6 +2,12 @@ import { mock } from './mockFallback';
 import { countItems } from './analysis';
 import { supabase } from './supabase';
 import type {
+  AdminClientDetail,
+  AdminClientSummary,
+  AdminFreelancerDetail,
+  AdminFreelancerSummary,
+  AdminListParams,
+  AdminPage,
   Brief,
   BriefItem,
   BriefPatch,
@@ -62,6 +68,22 @@ export class ApiError extends Error {
     this.status = status;
     this.detail = detail;
   }
+}
+
+/** Raised by the admin directory in demo mode, where there are no real accounts to list. */
+export class DirectoryUnavailableError extends Error {
+  constructor() {
+    super('The client and freelancer directory needs the live backend. Demo mode has no real accounts.');
+  }
+}
+
+function directoryQuery({ q, page, pageSize }: AdminListParams): string {
+  const qs = new URLSearchParams();
+  if (q?.trim()) qs.set('q', q.trim());
+  if (page && page > 1) qs.set('page', String(page));
+  if (pageSize) qs.set('page_size', String(pageSize));
+  const s = qs.toString();
+  return s ? `?${s}` : '';
 }
 
 export function errorMessage(err: unknown, fallback = 'Something went wrong. Please try again.'): string {
@@ -436,6 +458,23 @@ export const api = {
     ): Promise<Dispute> {
       if (isMockMode()) return mock.admin.resolveDispute(disputeId, resolution, note);
       return http<Dispute>('POST', `/api/v1/admin/disputes/${disputeId}/resolve`, { resolution, note });
+    },
+    // Platform directory: live data only. Demo mode has no real accounts, so nothing is invented.
+    clients(params: AdminListParams = {}): Promise<AdminPage<AdminClientSummary>> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<AdminPage<AdminClientSummary>>('GET', `/api/v1/admin/clients${directoryQuery(params)}`);
+    },
+    client(clientId: string): Promise<AdminClientDetail> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<AdminClientDetail>('GET', `/api/v1/admin/clients/${encodeURIComponent(clientId)}`);
+    },
+    freelancers(params: AdminListParams = {}): Promise<AdminPage<AdminFreelancerSummary>> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<AdminPage<AdminFreelancerSummary>>('GET', `/api/v1/admin/freelancers${directoryQuery(params)}`);
+    },
+    freelancer(freelancerId: string): Promise<AdminFreelancerDetail> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<AdminFreelancerDetail>('GET', `/api/v1/admin/freelancers/${encodeURIComponent(freelancerId)}`);
     },
   },
 

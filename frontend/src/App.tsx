@@ -14,6 +14,10 @@ const ProjectsPage = lazy(() => import('./features/brief/ProjectsPage'));
 const TemplatesPage = lazy(() => import('./features/brief/TemplatesPage'));
 const SettingsPage = lazy(() => import('./features/brief/SettingsPage'));
 const AdminDisputesPage = lazy(() => import('./features/admin/AdminDisputesPage'));
+const AdminClientsPage = lazy(() => import('./features/admin/AdminClientsPage'));
+const AdminClientDetailsPage = lazy(() => import('./features/admin/AdminClientDetailsPage'));
+const AdminFreelancersPage = lazy(() => import('./features/admin/AdminFreelancersPage'));
+const AdminFreelancerDetailsPage = lazy(() => import('./features/admin/AdminFreelancerDetailsPage'));
 const TicketsPage = lazy(() => import('./features/tickets/TicketsPage'));
 const FreelancerSearch = lazy(() => import('./features/search/FreelancerSearch'));
 const FreelancerWorkspace = lazy(() => import('./features/freelancers/FreelancerWorkspace'));
@@ -44,6 +48,10 @@ export default function App() {
             <Route path="servers/:serverId/:channelId" element={<RoleGuard allow={['client', 'freelancer']}><ServersPage /></RoleGuard>} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="admin/disputes" element={<RoleGuard allow={['admin']}><AdminDisputesPage /></RoleGuard>} />
+            <Route path="admin/clients" element={<RoleGuard allow={['admin']}><AdminClientsPage /></RoleGuard>} />
+            <Route path="admin/clients/:clientId" element={<RoleGuard allow={['admin']}><AdminClientDetailsPage /></RoleGuard>} />
+            <Route path="admin/freelancers" element={<RoleGuard allow={['admin']}><AdminFreelancersPage /></RoleGuard>} />
+            <Route path="admin/freelancers/:freelancerId" element={<RoleGuard allow={['admin']}><AdminFreelancerDetailsPage /></RoleGuard>} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

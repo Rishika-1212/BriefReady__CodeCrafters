@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { Briefcase, CheckCircle2, Info, Mail, UserRound, Zap } from 'lucide-react';
+import { Briefcase, CheckCircle2, Info, LogIn, Mail, ShieldCheck, UserRound, Zap } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { cn, errorMessage } from '../../lib/utils';
 import { AuthArt, LeafLogo } from '../../components/Illustrations';
@@ -10,6 +10,7 @@ import type { Role } from '../../types';
 const ROLES: Array<{ value: Role; title: string; body: string; icon: typeof Briefcase }> = [
   { value: 'client', title: 'Client', body: 'I have work that needs doing', icon: Briefcase },
   { value: 'freelancer', title: 'Freelancer', body: 'I want to find verified projects', icon: UserRound },
+  { value: 'admin', title: 'Admin', body: 'I moderate platform disputes', icon: ShieldCheck },
 ];
 
 function GoogleMark() {
@@ -24,7 +25,7 @@ function GoogleMark() {
 }
 
 export default function AuthPage() {
-  const { user, loading, signInWithEmail, signUpWithEmail, signInWithGoogle, continueAsGuest } = useAuth();
+  const { user, loading, signInWithEmail, signInAsAdmin, signUpWithEmail, signInWithGoogle, continueAsGuest } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const from = (location.state as { from?: string } | null)?.from ?? '/';
@@ -38,18 +39,31 @@ export default function AuthPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  if (!loading && user) return <Navigate to={from} replace />;
+  const isAdminLogin = role === 'admin';
+
+  // Hold the redirect while a sign-in is in flight so the admin role check can finish first.
+  if (!loading && user && busy === null) return <Navigate to={from} replace />;
+
+  const selectRole = (next: Role) => {
+    setRole(next);
+    setError(null);
+    setNotice(null);
+    if (next === 'admin') setMode('login');
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
     setNotice(null);
-    if (mode === 'signup' && name.trim().length < 2) return setError('Tell us your name.');
+    if (!isAdminLogin && mode === 'signup' && name.trim().length < 2) return setError('Tell us your name.');
     if (!/^\S+@\S+\.\S+$/.test(email)) return setError('Enter a valid email address.');
     if (password.length < 6) return setError('Use a password of at least 6 characters.');
     setBusy('email');
     try {
-      if (mode === 'signup') {
+      if (isAdminLogin) {
+        await signInAsAdmin(email, password);
+        navigate('/admin/disputes', { replace: true });
+      } else if (mode === 'signup') {
         const res = await signUpWithEmail({ email, password, name: name.trim(), role });
         if (res.needsConfirmation) {
           setNotice('Almost there. Check your inbox and confirm your email, then log in.');
@@ -117,10 +131,10 @@ export default function AuthPage() {
             <span className="text-xl font-bold tracking-tight">BriefReady</span>
           </div>
 
-          <h2 className="font-display text-[30px] font-semibold leading-tight text-forest">{mode === 'login' ? 'Welcome back' : 'Create your account'}</h2>
-          <p className="mt-1 text-sm text-muted">{mode === 'login' ? 'Log in to pick up where you left off.' : 'It takes under a minute.'}</p>
+          <h2 className="font-display text-[30px] font-semibold leading-tight text-forest">{isAdminLogin ? 'Admin sign in' : mode === 'login' ? 'Welcome back' : 'Create your account'}</h2>
+          <p className="mt-1 text-sm text-muted">{isAdminLogin ? 'Restricted to platform administrators.' : mode === 'login' ? 'Log in to pick up where you left off.' : 'It takes under a minute.'}</p>
 
-          {(
+          {!isAdminLogin && (
             <div className="mt-4 flex gap-2.5 rounded-xl border border-[#F0DDB8] bg-[#FBF0DC] p-3 text-[13px] leading-relaxed text-[#7A4A08]">
               <Info className="mt-0.5 h-4 w-4 shrink-0" />
               <p>Guest sessions need no sign-in. Demo changes stay in this tab and clear when it closes.</p>
@@ -129,34 +143,36 @@ export default function AuthPage() {
 
           <div className="mt-4">
             <span className="label">I’m joining as</span>
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-3 gap-2 sm:gap-2.5">
               {ROLES.map((r) => (
                 <button
                   key={r.value}
                   type="button"
-                  onClick={() => setRole(r.value)}
+                  onClick={() => selectRole(r.value)}
                   aria-pressed={role === r.value}
                   className={cn('rounded-2xl border p-3 text-left transition-all', role === r.value ? 'border-forest bg-forest-mist ring-2 ring-forest/20' : 'border-line bg-white/70 hover:border-forest/40')}
                 >
                   <r.icon className={cn('h-4 w-4', role === r.value ? 'text-forest' : 'text-muted')} />
                   <p className="mt-1.5 text-sm font-bold">{r.title}</p>
-                  <p className="text-xs text-muted">{r.body}</p>
+                  <p className="text-[11px] leading-snug text-muted sm:text-xs">{r.body}</p>
                 </button>
               ))}
             </div>
           </div>
 
-          <div className="mt-4">
-            <Segmented
-              value={mode}
-              onChange={(m) => { setMode(m); setError(null); setNotice(null); }}
-              label="Log in or sign up"
-              options={[{ value: 'login', label: 'Log in' }, { value: 'signup', label: 'Sign up' }]}
-            />
-          </div>
+          {!isAdminLogin && (
+            <div className="mt-4">
+              <Segmented
+                value={mode}
+                onChange={(m) => { setMode(m); setError(null); setNotice(null); }}
+                label="Log in or sign up"
+                options={[{ value: 'login', label: 'Log in' }, { value: 'signup', label: 'Sign up' }]}
+              />
+            </div>
+          )}
 
           <form onSubmit={(e) => void submit(e)} className="mt-3 space-y-3" noValidate>
-            {mode === 'signup' && (
+            {!isAdminLogin && mode === 'signup' && (
               <Field label="Full name">
                 <input className="field" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Asha Patil" />
               </Field>
@@ -165,28 +181,32 @@ export default function AuthPage() {
               <input className="field" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" />
             </Field>
             <Field label="Password">
-              <input className="field" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 6 characters" />
+              <input className="field" type="password" autoComplete={isAdminLogin || mode === 'login' ? 'current-password' : 'new-password'} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 6 characters" />
             </Field>
 
             {error && <p className="rounded-lg bg-blush px-3.5 py-2.5 text-sm font-medium text-bad" role="alert">{error}</p>}
             {notice && <p className="rounded-lg bg-forest-mist px-3.5 py-2.5 text-sm font-medium text-forest" role="status">{notice}</p>}
 
-            <Button type="submit" size="lg" className="w-full" loading={busy === 'email'} disabled={busy !== null} icon={<Mail className="h-4 w-4" />}>
-              {mode === 'login' ? 'Log in with email' : 'Create account'}
+            <Button type="submit" size="lg" className="w-full" loading={busy === 'email'} disabled={busy !== null} icon={isAdminLogin ? <LogIn className="h-4 w-4" /> : <Mail className="h-4 w-4" />}>
+              {isAdminLogin ? 'Log in' : mode === 'login' ? 'Log in with email' : 'Create account'}
             </Button>
           </form>
 
-          <div className="my-3.5 flex items-center gap-3 text-xs text-muted-soft"><span className="h-px flex-1 bg-line" /> or <span className="h-px flex-1 bg-line" /></div>
+          {!isAdminLogin && (
+            <>
+              <div className="my-3.5 flex items-center gap-3 text-xs text-muted-soft"><span className="h-px flex-1 bg-line" /> or <span className="h-px flex-1 bg-line" /></div>
 
-          <div className="space-y-2.5">
-            <Button variant="secondary" size="md" className="w-full" loading={busy === 'google'} disabled={busy !== null} icon={<GoogleMark />} onClick={() => void google()}>
-              Continue with Google
-            </Button>
-            <Button variant="soft" size="md" className="w-full" loading={busy === 'guest'} disabled={busy !== null} icon={<Zap className="h-4 w-4" />} onClick={() => void guest()}>
-              Continue as Guest
-            </Button>
-          </div>
-          <p className="mt-2.5 text-center text-xs text-muted-soft">Guest mode skips sign-up so you can try everything right away.</p>
+              <div className="space-y-2.5">
+                <Button variant="secondary" size="md" className="w-full" loading={busy === 'google'} disabled={busy !== null} icon={<GoogleMark />} onClick={() => void google()}>
+                  Continue with Google
+                </Button>
+                <Button variant="soft" size="md" className="w-full" loading={busy === 'guest'} disabled={busy !== null} icon={<Zap className="h-4 w-4" />} onClick={() => void guest()}>
+                  Continue as Guest
+                </Button>
+              </div>
+              <p className="mt-2.5 text-center text-xs text-muted-soft">Guest mode skips sign-up so you can try everything right away.</p>
+            </>
+          )}
         </div>
       </main>
     </div>

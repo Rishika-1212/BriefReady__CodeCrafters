@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from app.core.ai_client import get_ai_client
 from app.core.config import get_settings
 from app.core.db import db, install_db_exception_handlers
+from app.modules.admin.router import router as admin_router
 from app.modules.brief.router import router as brief_router
 from app.modules.milestones.router import router as milestones_router
 from app.modules.reviews.router import router as reviews_router
@@ -58,7 +59,7 @@ def create_app() -> FastAPI:
             content={"detail": str(exc), "code": "illegal_transition", "current": exc.current, "target": exc.target},
         )
 
-    for r in (brief_router, tickets_router, search_router, servers_router, milestones_router, reviews_router):
+    for r in (brief_router, tickets_router, search_router, servers_router, milestones_router, reviews_router, admin_router):
         app.include_router(r, prefix=s.api_prefix)
 
     @app.get("/health", tags=["health"])

@@ -3,7 +3,7 @@ import { Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Menu, Sparkles, UserCheck, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { getApiMode, subscribeApiMode } from '../../lib/api';
-import { ROLE_HOME, canAccessPath, roleLabel } from '../../lib/roleConfig';
+import { ROLE_HOME, canAccessPath, roleLabel, roleSwitchOptions } from '../../lib/roleConfig';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { LeafLogo } from '../Illustrations';
 import { Button, Pill, Segmented, Spinner } from '../ui/primitives';
@@ -30,7 +30,7 @@ function AppShell() {
   const location = useLocation();
   const navigate = useNavigate();
   const toast = useToast();
-  const { user, viewRole, setViewRole, signOut } = useAuth();
+  const { user, viewRole, isAdmin, canPreviewAdmin, setViewRole, signOut } = useAuth();
   const mode = useSyncExternalStore(subscribeApiMode, getApiMode, getApiMode);
   const isGuest = Boolean(user?.isGuest || user?.is_anonymous);
 
@@ -72,22 +72,20 @@ function AppShell() {
 
         <div className="hidden items-center gap-2 text-xs text-muted lg:flex">
           <Sparkles className="h-3.5 w-3.5 text-forest" />
-          <span className="font-medium">Demo Role / Guest Switcher</span>
+          <span className="font-medium">{isAdmin ? 'Admin console' : 'Demo Role / Guest Switcher'}</span>
           {mode === 'demo' && <Pill tone="sand">Demo data</Pill>}
         </div>
 
         <div className="ml-auto flex items-center gap-2.5">
-          <Segmented
-            size="sm"
-            label="Demo Role Switcher"
-            value={viewRole}
-            onChange={handleRoleChange}
-            options={[
-              { value: 'client', label: 'Client' },
-              { value: 'freelancer', label: 'Freelancer' },
-              { value: 'admin', label: 'Admin' },
-            ]}
-          />
+          {!isAdmin && (
+            <Segmented
+              size="sm"
+              label="Demo Role Switcher"
+              value={viewRole}
+              onChange={handleRoleChange}
+              options={roleSwitchOptions(canPreviewAdmin)}
+            />
+          )}
           {isGuest && (
             <Button
               size="sm"

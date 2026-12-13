@@ -29,6 +29,16 @@ export function canAccessPath(role: Role, pathname: string): boolean {
   return true;
 }
 
+/** Options for the demo role switcher. Admin is offered only as a mock-only preview; verified admins get no switcher. */
+export function roleSwitchOptions(canPreviewAdmin: boolean): Array<{ value: Role; label: string }> {
+  const options: Array<{ value: Role; label: string }> = [
+    { value: 'client', label: 'Client' },
+    { value: 'freelancer', label: 'Freelancer' },
+  ];
+  if (canPreviewAdmin) options.push({ value: 'admin', label: 'Admin' });
+  return options;
+}
+
 export function roleLabel(role: Role): string {
   if (role === 'admin') return 'Admin';
   if (role === 'freelancer') return 'Freelancer';

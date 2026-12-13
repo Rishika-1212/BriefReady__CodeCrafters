@@ -422,3 +422,154 @@ export interface Dispute {
   resolved_at: string | null;
   created_at: string;
 }
+
+/* ───────── Admin platform directory (GET /api/v1/admin/clients|freelancers) ───────── */
+
+export interface AdminPage<T> {
+  items: T[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface AdminListParams {
+  q?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+interface AdminPerson {
+  id: string;
+  name: string;
+  email: string | null;
+  avatar_url: string | null;
+  created_at: string;
+}
+
+export interface AdminClientSummary extends AdminPerson {
+  tickets_posted: number;
+  projects_total: number;
+  projects_completed: number;
+  projects_active: number;
+  disputes_count: number;
+}
+
+export interface AdminCollaborator {
+  id: string;
+  name: string;
+  avatar_url: string | null;
+  projects_count: number;
+  completed_count: number;
+  last_project_at: string;
+}
+
+export interface AdminClientTicket {
+  id: string;
+  title: string;
+  status: string;
+  created_at: string;
+  published_at: string | null;
+  completed_at: string | null;
+  budget_min: number | string;
+  budget_max: number | string;
+  agreed_price: number | string | null;
+  proposals_count: number;
+  server_id: string | null;
+  server_status: string | null;
+  freelancer_id: string | null;
+  freelancer_name: string | null;
+}
+
+export interface AdminDisputeRef {
+  id: string;
+  ticket_id: string;
+  ticket_title: string;
+  status: 'open' | 'resolved';
+  resolution: DisputeResolution | null;
+  reason: string;
+  created_at: string;
+}
+
+export interface AdminClientDetail extends AdminPerson {
+  stats: {
+    tickets_total: number;
+    tickets_posted: number;
+    tickets_draft: number;
+    tickets_open: number;
+    tickets_cancelled: number;
+    projects_total: number;
+    projects_active: number;
+    projects_completed: number;
+    projects_disputed: number;
+    disputes_count: number;
+  };
+  tickets: AdminClientTicket[];
+  freelancers: AdminCollaborator[];
+  disputes: AdminDisputeRef[];
+}
+
+export interface AdminFreelancerSummary extends AdminPerson {
+  headline: string | null;
+  skills: string[];
+  proposals_count: number;
+  projects_completed: number;
+  projects_active: number;
+  rating: number | null;
+  review_count: number;
+}
+
+export interface AdminFreelancerProject {
+  server_id: string;
+  ticket_id: string;
+  title: string;
+  server_status: string;
+  ticket_status: string;
+  agreed_price: number | string;
+  client_id: string;
+  client_name: string;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export interface AdminFreelancerProposal {
+  id: string;
+  ticket_id: string;
+  ticket_title: string;
+  ticket_status: string;
+  client_name: string;
+  price: number | string;
+  timeline_days: number;
+  status: string;
+  created_at: string;
+}
+
+export interface AdminFreelancerDetail extends AdminPerson {
+  has_freelancer_profile: boolean;
+  headline: string | null;
+  bio: string | null;
+  skills: string[];
+  location: string | null;
+  availability: string | null;
+  portfolio_url: string | null;
+  github_url: string | null;
+  min_project_budget: number | string | null;
+  max_project_budget: number | string | null;
+  last_active_at: string | null;
+  stats: {
+    proposals_total: number;
+    proposals_pending: number;
+    proposals_accepted: number;
+    proposals_rejected: number;
+    proposals_withdrawn: number;
+    projects_total: number;
+    projects_active: number;
+    projects_completed: number;
+    projects_disputed: number;
+    rating: number | null;
+    review_count: number;
+  };
+  projects: AdminFreelancerProject[];
+  proposals: AdminFreelancerProposal[];
+  clients: AdminCollaborator[];
+  past_projects: Array<{ id: string; title: string; brief_summary: string; completed_at: string | null }>;
+}
