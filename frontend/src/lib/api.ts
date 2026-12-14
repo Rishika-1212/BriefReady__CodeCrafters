@@ -2,6 +2,12 @@ import { mock } from './mockFallback';
 import { countItems } from './analysis';
 import { supabase } from './supabase';
 import type {
+  AdminClientDetail,
+  AdminClientSummary,
+  AdminFreelancerDetail,
+  AdminFreelancerSummary,
+  AdminListParams,
+  AdminPage,
   Brief,
   BriefItem,
   BriefPatch,
@@ -10,6 +16,13 @@ import type {
   Channel,
   Dispute,
   DisputeResolution,
+  MyReport,
+  AdminWarning,
+  UserWarning,
+  WarningInput,
+  ReportInput,
+  ReportPerson,
+  ReportProject,
   FreelancerResult,
   FreelancerSearchParams,
   ItemStatus,
@@ -57,11 +70,49 @@ export function subscribeApiMode(listener: () => void): () => void {
 export class ApiError extends Error {
   status: number;
   detail: string;
-  constructor(status: number, detail: string) {
+  /** Seconds until a rate-limited (429) request may be retried, from the `Retry-After` header. */
+  retryAfter: number | null;
+  constructor(status: number, detail: string, retryAfter: number | null = null) {
     super(detail);
     this.status = status;
     this.detail = detail;
+    this.retryAfter = retryAfter;
   }
+}
+
+/** `Retry-After` is either delay-seconds or an HTTP date. */
+export function parseRetryAfter(value: string | null): number | null {
+  if (!value) return null;
+  const secs = Number(value);
+  if (Number.isFinite(secs)) return Math.max(0, Math.ceil(secs));
+  const at = Date.parse(value);
+  return Number.isNaN(at) ? null : Math.max(0, Math.ceil((at - Date.now()) / 1000));
+}
+
+/** A one-time, server-authorized upload slot in Supabase Storage (see backend uploads module). */
+export interface UploadTicket {
+  bucket: string;
+  path: string;
+  token: string;
+  signed_url: string;
+  expires_in: number;
+  max_bytes: number;
+}
+
+/** Raised by the admin directory in demo mode, where there are no real accounts to list. */
+export class DirectoryUnavailableError extends Error {
+  constructor() {
+    super('The client and freelancer directory needs the live backend. Demo mode has no real accounts.');
+  }
+}
+
+function directoryQuery({ q, page, pageSize }: AdminListParams): string {
+  const qs = new URLSearchParams();
+  if (q?.trim()) qs.set('q', q.trim());
+  if (page && page > 1) qs.set('page', String(page));
+  if (pageSize) qs.set('page_size', String(pageSize));
+  const s = qs.toString();
+  return s ? `?${s}` : '';
 }
 
 export function errorMessage(err: unknown, fallback = 'Something went wrong. Please try again.'): string {
@@ -81,10 +132,10 @@ async function authHeaders(): Promise<Record<string, string>> {
   return headers;
 }
 
-async function http<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function http<T>(method: string, path: string, body?: unknown, extraHeaders?: Record<string, string>): Promise<T> {
   const res = await fetch(`${API_BASE_URL}${path}`, {
     method,
-    headers: await authHeaders(),
+    headers: { ...(await authHeaders()), ...extraHeaders },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   if (!res.ok) {
@@ -98,7 +149,11 @@ async function http<T>(method: string, path: string, body?: unknown): Promise<T>
     } catch {
       /* ignore non-JSON errors */
     }
-    throw new ApiError(res.status, detail);
+    const retryAfter = res.status === 429 ? parseRetryAfter(res.headers.get('Retry-After')) : null;
+    if (res.status === 429 && detail.startsWith('Request failed')) {
+      detail = retryAfter ? `Too many requests. Please try again in ${retryAfter} seconds.` : 'Too many requests. Please slow down.';
+    }
+    throw new ApiError(res.status, detail, retryAfter);
   }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
@@ -437,6 +492,73 @@ export const api = {
       if (isMockMode()) return mock.admin.resolveDispute(disputeId, resolution, note);
       return http<Dispute>('POST', `/api/v1/admin/disputes/${disputeId}/resolve`, { resolution, note });
     },
+    /** General reports only: mark under review / resolve / dismiss and keep internal notes. */
+    reviewReport(reportId: string, update: { status?: 'under_review' | 'resolved' | 'dismissed'; admin_notes?: string }): Promise<Dispute> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<Dispute>('PATCH', `/api/v1/admin/reports/${encodeURIComponent(reportId)}`, update);
+    },
+    /** Issue an official warning to the reported user. `idempotencyKey` makes retries / double clicks create one record. */
+    issueWarning(input: WarningInput, idempotencyKey: string): Promise<AdminWarning> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<AdminWarning>('POST', '/api/v1/admin/warnings', input, { 'Idempotency-Key': idempotencyKey });
+    },
+    warnings(userId?: string): Promise<AdminWarning[]> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<AdminWarning[]>('GET', `/api/v1/admin/warnings${userId ? `?user_id=${encodeURIComponent(userId)}` : ''}`);
+    },
+    // Platform directory: live data only. Demo mode has no real accounts, so nothing is invented.
+    clients(params: AdminListParams = {}): Promise<AdminPage<AdminClientSummary>> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<AdminPage<AdminClientSummary>>('GET', `/api/v1/admin/clients${directoryQuery(params)}`);
+    },
+    client(clientId: string): Promise<AdminClientDetail> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<AdminClientDetail>('GET', `/api/v1/admin/clients/${encodeURIComponent(clientId)}`);
+    },
+    freelancers(params: AdminListParams = {}): Promise<AdminPage<AdminFreelancerSummary>> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<AdminPage<AdminFreelancerSummary>>('GET', `/api/v1/admin/freelancers${directoryQuery(params)}`);
+    },
+    freelancer(freelancerId: string): Promise<AdminFreelancerDetail> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<AdminFreelancerDetail>('GET', `/api/v1/admin/freelancers/${encodeURIComponent(freelancerId)}`);
+    },
+    /** Permanently deletes a client or freelancer account (live API only; the server refuses admins, yourself and users with active projects). */
+    deleteUser(userId: string): Promise<void> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<void>('DELETE', `/api/v1/admin/users/${encodeURIComponent(userId)}`);
+    },
+  },
+
+  /** Report Dispute (client <-> freelancer, or to the admin team). Live API only: demo mode has no real users. */
+  warnings: {
+    /** Warnings sent to the signed-in user by the admin team, newest first. */
+    mine(): Promise<UserWarning[]> {
+      if (isMockMode()) return Promise.resolve([]);
+      return http<UserWarning[]>('GET', '/api/v1/warnings/mine');
+    },
+    markRead(id: string): Promise<UserWarning> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<UserWarning>('PATCH', `/api/v1/warnings/${encodeURIComponent(id)}/read`);
+    },
+  },
+  reports: {
+    people(q: string): Promise<ReportPerson[]> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<ReportPerson[]>('GET', `/api/v1/reports/people?q=${encodeURIComponent(q)}`);
+    },
+    projects(withUser?: string | null): Promise<ReportProject[]> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<ReportProject[]>('GET', `/api/v1/reports/projects${withUser ? `?with_user=${encodeURIComponent(withUser)}` : ''}`);
+    },
+    submit(input: ReportInput): Promise<MyReport> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<MyReport>('POST', '/api/v1/reports', input);
+    },
+    mine(): Promise<MyReport[]> {
+      if (isMockMode()) return Promise.resolve([]);
+      return http<MyReport[]>('GET', '/api/v1/reports/mine');
+    },
   },
 
   search: {
@@ -567,6 +689,16 @@ export const api = {
     create(serverId: string, input: { rating: number; comment: string }): Promise<Review> {
       if (isMockMode()) return mock.reviews.create(serverId, input);
       return http<Review>('POST', `/api/v1/servers/${serverId}/reviews`, input);
+    },
+  },
+
+  /** Live mode only: the API checks membership, size, type, rate limit and quota before Storage accepts bytes. */
+  uploads: {
+    authorize(serverId: string, file: { filename: string; size: number; content_type: string }): Promise<UploadTicket> {
+      return http<UploadTicket>('POST', `/api/v1/servers/${serverId}/uploads`, file);
+    },
+    discard(serverId: string, path: string): Promise<void> {
+      return http<void>('DELETE', `/api/v1/servers/${serverId}/uploads?path=${encodeURIComponent(path)}`);
     },
   },
 };

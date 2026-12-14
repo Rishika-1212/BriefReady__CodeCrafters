@@ -224,6 +224,10 @@ async def post_message(server_id: UUID | None, channel_id: UUID, user_id: UUID, 
     if ch["kind"] == "requirements":
         raise HTTPException(403, "#requirements is read-only")
     meta = body.metadata or {}
+    if body.kind == "file":
+        from app.modules.uploads.service import verified_file_metadata  # local import: uploads -> db only
+
+        meta = await verified_file_metadata(sid, user_id, meta)
     row = await db.fetchrow(
         f"insert into messages (channel_id, server_id, author_id, kind, content, metadata) values ($1, $2, $3, $4, $5, $6::jsonb) returning {_MSG_COLS}",
         channel_id, sid, user_id, body.kind, body.content, meta,

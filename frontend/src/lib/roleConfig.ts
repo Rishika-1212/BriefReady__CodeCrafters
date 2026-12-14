@@ -23,10 +23,20 @@ export function canAccessPath(role: Role, pathname: string): boolean {
   if (ADMIN_ONLY_PREFIXES.some((p) => matchesPrefix(pathname, p))) {
     return role === 'admin';
   }
-  if (matchesPrefix(pathname, '/tickets') || matchesPrefix(pathname, '/servers')) {
+  if (matchesPrefix(pathname, '/tickets') || matchesPrefix(pathname, '/servers') || matchesPrefix(pathname, '/report-dispute') || matchesPrefix(pathname, '/warnings')) {
     return role === 'client' || role === 'freelancer';
   }
   return true;
+}
+
+/** Options for the demo role switcher. Admin is offered only as a mock-only preview; verified admins get no switcher. */
+export function roleSwitchOptions(canPreviewAdmin: boolean): Array<{ value: Role; label: string }> {
+  const options: Array<{ value: Role; label: string }> = [
+    { value: 'client', label: 'Client' },
+    { value: 'freelancer', label: 'Freelancer' },
+  ];
+  if (canPreviewAdmin) options.push({ value: 'admin', label: 'Admin' });
+  return options;
 }
 
 export function roleLabel(role: Role): string {

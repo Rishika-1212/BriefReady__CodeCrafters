@@ -70,6 +70,53 @@ class Settings(BaseSettings):
     auto_accept_days: int = 7
     auto_accept_sweep_interval_s: float = 60.0
 
+    # --- rate limiting (app/core/rate_limit.py) ---
+    # Specs are comma-separated "<count>/<window>" rules (window units s|m|h|d), e.g. "5/10m,20/1h"; "off" disables one.
+    rate_limit_enabled: bool = True
+    rate_limit_backend: Literal["auto", "upstash", "memory"] = "auto"  # auto -> upstash when configured, else memory
+    rate_limit_fail_open: bool = True  # if Redis is unreachable: True = allow + log, False = 503
+    rate_limit_key_prefix: str = "br"
+    upstash_redis_rest_url: str | None = Field(
+        default=None, validation_alias=AliasChoices("UPSTASH_REDIS_REST_URL", "KV_REST_API_URL")
+    )
+    upstash_redis_rest_token: str | None = Field(
+        default=None, validation_alias=AliasChoices("UPSTASH_REDIS_REST_TOKEN", "KV_REST_API_TOKEN")
+    )
+    upstash_timeout_s: float = 2.0
+    rate_limit_global_user: str = "120/1m"
+    rate_limit_global_ip: str = "30/1m"
+    rate_limit_ai_brief: str = "5/10m,20/1h"
+    rate_limit_ai_proposal: str = "10/10m,40/1h"
+    rate_limit_upload: str = "5/1m,30/1h"
+    rate_limit_chat: str = "10/10s,60/1m"
+    rate_limit_search: str = "10/1m,100/1h"
+    rate_limit_matches: str = "20/1m,200/1h"
+    rate_limit_ticket_create: str = "5/1m,30/1h"
+    rate_limit_proposal_submit: str = "5/1m,30/1h"
+    rate_limit_milestone: str = "20/1m,200/1h"
+    rate_limit_review: str = "5/1m,20/1h"
+    rate_limit_dispute: str = "3/10m,10/1d"
+    # duplicate-submission guard for business POSTs (app/core/idempotency.py)
+    idempotency_key_ttl_s: int = 24 * 3600     # explicit `Idempotency-Key` header
+    idempotency_duplicate_window_s: int = 10   # identical body without a key
+
+    # --- uploads (Supabase Storage `deliverables`, via server-issued signed upload URLs) ---
+    upload_bucket: str = "deliverables"
+    upload_max_bytes: int = 25 * 1024 * 1024
+    upload_project_quota_bytes: int = 1024 * 1024 * 1024
+    # PDF, DOCX, TXT, PNG, JPG/JPEG, WEBP, ZIP. Keep in sync with migration 010 and frontend/src/features/chat/storage.ts.
+    upload_allowed_mime_types: str = (
+        "application/pdf,"
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document,"
+        "text/plain,image/png,image/jpeg,image/webp,application/zip,application/x-zip-compressed"
+    )
+    upload_orphan_ttl_s: int = 24 * 3600
+    upload_orphan_sweep_interval_s: float = 3600.0
+
+    @property
+    def upload_allowed_mime_set(self) -> frozenset[str]:
+        return frozenset(m.strip().lower() for m in self.upload_allowed_mime_types.split(",") if m.strip())
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

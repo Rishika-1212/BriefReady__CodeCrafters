@@ -8,7 +8,7 @@ import { useToast } from '../../components/ui/Toast';
 import type { Channel, FileMeta, Message, ProjectServer } from '../../types';
 import { subscribeToMessages } from './realtime';
 import { ScopeFlagCard } from './ScopeFlagCard';
-import { resolveFileUrl, uploadDeliverable } from './storage';
+import { UPLOAD_ACCEPT, discardDeliverable, resolveFileUrl, uploadDeliverable } from './storage';
 
 function mergeById(base: Message[], extra: Message[]): Message[] {
   const map = new Map(base.map((m) => [m.id, m]));
@@ -149,7 +149,13 @@ export function ChatPanel({
     setUploading(true);
     try {
       const meta = await uploadDeliverable(server.id, file);
-      const m = await api.servers.sendMessage(channel.id, { kind: 'file', body: file.name, meta });
+      let m: Message;
+      try {
+        m = await api.servers.sendMessage(channel.id, { kind: 'file', body: file.name, meta });
+      } catch (sendErr) {
+        await discardDeliverable(server.id, meta); // don't leave an orphaned file behind
+        throw sendErr;
+      }
       stickToBottom.current = true;
       setMessages((cur) => mergeById(cur, [m]));
       toast.success(`${file.name} uploaded.`);
@@ -278,7 +284,7 @@ export function ChatPanel({
           <div className="flex items-end gap-2 rounded-2xl border border-line bg-white px-3 py-2 focus-within:border-forest focus-within:ring-2 focus-within:ring-forest/15">
             {canUpload && (
               <>
-                <input ref={fileRef} type="file" className="hidden" onChange={(e) => void onFile(e.target.files?.[0])} aria-label="Upload a deliverable" />
+                <input ref={fileRef} type="file" accept={UPLOAD_ACCEPT} className="hidden" onChange={(e) => void onFile(e.target.files?.[0])} aria-label="Upload a deliverable" />
                 <button onClick={() => fileRef.current?.click()} disabled={uploading} aria-label="Upload a deliverable" title="Upload a deliverable (up to 25 MB)" className="rounded-lg p-2 text-muted hover:bg-black/5 hover:text-forest disabled:opacity-50">
                   {uploading ? <Loader2 className="h-5 w-5 animate-spin" /> : <Paperclip className="h-5 w-5" />}
                 </button>

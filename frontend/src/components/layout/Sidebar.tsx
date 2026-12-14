@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
+  BellRing,
   Briefcase,
   FolderOpen,
   Gavel,
@@ -8,19 +9,22 @@ import {
   LayoutTemplate,
   LogOut,
   MessagesSquare,
+  Flag,
   Plus,
   Settings,
+  ShieldAlert,
   Ticket,
   Users,
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { getApiMode, subscribeApiMode } from '../../lib/api';
-import { ROLE_HOME, canAccessPath, roleLabel } from '../../lib/roleConfig';
+import { ROLE_HOME, canAccessPath, roleLabel, roleSwitchOptions } from '../../lib/roleConfig';
 import { cn } from '../../lib/utils';
 import type { Role } from '../../types';
 import { Avatar, Segmented } from '../ui/primitives';
 import { LeafLogo, SprigArt } from '../Illustrations';
+import { useUnreadWarnings } from '../../features/warnings/unread';
 
 interface NavItem {
   to: string;
@@ -36,6 +40,8 @@ const NAV_BY_ROLE: Record<Role, NavItem[]> = {
     { to: '/tickets', label: 'My Tickets', icon: Ticket },
     { to: '/search', label: 'Find Freelancers', icon: Users },
     { to: '/servers', label: 'Project Servers', icon: MessagesSquare },
+    { to: '/report-dispute', label: 'Report Dispute', icon: Flag },
+    { to: '/warnings', label: 'Warnings', icon: BellRing },
     { to: '/templates', label: 'Templates', icon: LayoutTemplate },
     { to: '/settings', label: 'Settings', icon: Settings },
   ],
@@ -43,21 +49,27 @@ const NAV_BY_ROLE: Record<Role, NavItem[]> = {
     { to: '/', label: 'Workspace', icon: Briefcase, end: true },
     { to: '/tickets', label: 'Open Briefs & Jobs', icon: Ticket },
     { to: '/servers', label: 'Active Servers', icon: MessagesSquare },
+    { to: '/report-dispute', label: 'Report Dispute', icon: Flag },
+    { to: '/warnings', label: 'Warnings', icon: BellRing },
     { to: '/settings', label: 'Settings', icon: Settings },
   ],
   admin: [
-    { to: '/admin/disputes', label: 'Admin Disputes', icon: Gavel },
+    { to: '/admin/disputes', label: 'Dispute Queue', icon: Gavel },
+    { to: '/admin/clients', label: 'Clients', icon: Users },
+    { to: '/admin/freelancers', label: 'Freelancers', icon: Briefcase },
+    { to: '/admin/warnings', label: 'Warning History', icon: ShieldAlert },
     { to: '/settings', label: 'Settings', icon: Settings },
   ],
 };
 
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
-  const { user, viewRole, setViewRole, signOut } = useAuth();
+  const { user, viewRole, isAdmin, canPreviewAdmin, setViewRole, signOut } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const mode = useSyncExternalStore(subscribeApiMode, getApiMode, getApiMode);
 
   const navItems = NAV_BY_ROLE[viewRole] ?? NAV_BY_ROLE.client;
+  const unreadWarnings = useUnreadWarnings(viewRole !== 'admin' && !isAdmin, location.pathname);
   const activeRoleLabel = roleLabel(viewRole);
 
   const handleRoleChange = (nextRole: Role) => {
@@ -128,6 +140,11 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           >
             <Icon className="h-[18px] w-[18px]" strokeWidth={1.8} />
             {label}
+            {to === '/warnings' && unreadWarnings > 0 && (
+              <span aria-label={`${unreadWarnings} unread warnings`} className="ml-auto rounded-full bg-butter px-2 py-0.5 text-[11px] font-bold leading-none text-warn ring-1 ring-warn/40">
+                {unreadWarnings}
+              </span>
+            )}
           </NavLink>
         ))}
       </nav>
@@ -145,17 +162,17 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
 
       <div className="border-t border-line px-4 py-4">
         <div className="mb-3 flex items-center justify-between">
-          <Segmented
-            size="sm"
-            label="Switch view"
-            value={viewRole}
-            onChange={handleRoleChange}
-            options={[
-              { value: 'client', label: 'Client' },
-              { value: 'freelancer', label: 'Freelancer' },
-              { value: 'admin', label: 'Admin' },
-            ]}
-          />
+          {isAdmin ? (
+            <span className="text-xs font-semibold text-forest">Admin account</span>
+          ) : (
+            <Segmented
+              size="sm"
+              label="Switch view"
+              value={viewRole}
+              onChange={handleRoleChange}
+              options={roleSwitchOptions(canPreviewAdmin)}
+            />
+          )}
           <span
             className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-muted"
             title={mode === 'live' ? 'Connected to the FastAPI backend' : 'Backend not reachable: showing demo data stored in this browser'}

@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Query, Response, status
 
 from app.core.auth import CurrentUser
+from app.core.rate_limit import rate_limited
 from app.modules.servers import service
 from app.modules.servers.schemas import (
     BriefVersionOut, ChannelCreate, ChannelOut, MessageCreate, MessageOut,
@@ -51,6 +52,7 @@ async def list_messages(
 
 
 @router.post("/servers/{server_id}/channels/{channel_id}/messages", response_model=MessageOut, status_code=status.HTTP_201_CREATED)
+@rate_limited("chat")
 async def post_message(server_id: UUID, channel_id: UUID, body: MessageCreate, user: CurrentUser) -> MessageOut:
     return await service.post_message(server_id, channel_id, user.id, body)
 
@@ -65,6 +67,7 @@ async def list_messages_flat(
 
 
 @router.post("/channels/{channel_id}/messages", response_model=MessageOut, status_code=status.HTTP_201_CREATED, include_in_schema=False)
+@rate_limited("chat")
 async def post_message_flat(channel_id: UUID, body: MessageCreate, user: CurrentUser) -> MessageOut:
     return await service.post_message(None, channel_id, user.id, body)
 

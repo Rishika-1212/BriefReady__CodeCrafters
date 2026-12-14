@@ -4,20 +4,25 @@ from __future__ import annotations
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.core.ai_client import get_ai_client
 from app.core.config import get_settings
 from app.core.db import db, install_db_exception_handlers
+from app.core.rate_limit import close_store, enforce_rate_limit, get_store
+from app.modules.admin.router import router as admin_router
 from app.modules.brief.router import router as brief_router
 from app.modules.milestones.router import router as milestones_router
+from app.modules.reports.router import router as reports_router
+from app.modules.warnings.router import router as warnings_router
 from app.modules.reviews.router import router as reviews_router
 from app.modules.search.router import router as search_router
 from app.modules.servers.router import router as servers_router
 from app.modules.tickets.router import router as tickets_router
 from app.modules.tickets.service import IllegalTransitionError
+from app.modules.uploads.router import router as uploads_router
 
 
 @asynccontextmanager
@@ -25,10 +30,12 @@ async def lifespan(_: FastAPI):
     s = get_settings()
     logging.basicConfig(level=s.log_level, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     await db.connect()
+    get_store()  # build the rate-limit store early so a misconfiguration fails at startup
     try:
         yield
     finally:
         await get_ai_client().aclose()
+        await close_store()
         await db.disconnect()
 
 
@@ -47,6 +54,7 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["Retry-After", "Idempotent-Replayed"],
         max_age=600,
     )
     install_db_exception_handlers(app)
@@ -58,8 +66,10 @@ def create_app() -> FastAPI:
             content={"detail": str(exc), "code": "illegal_transition", "current": exc.current, "target": exc.target},
         )
 
-    for r in (brief_router, tickets_router, search_router, servers_router, milestones_router, reviews_router):
-        app.include_router(r, prefix=s.api_prefix)
+    # Every API route passes through the central rate limiter (global per-user / per-IP + any `@rate_limited` policy).
+    routers = (brief_router, tickets_router, search_router, servers_router, milestones_router, reviews_router, admin_router, uploads_router, reports_router, warnings_router)
+    for r in routers:
+        app.include_router(r, prefix=s.api_prefix, dependencies=[Depends(enforce_rate_limit)])
 
     @app.get("/health", tags=["health"])
     @app.get(f"{s.api_prefix}/health", tags=["health"], include_in_schema=False)

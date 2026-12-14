@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException
 
 from app.core.ai_client import AIEngineError, AIEngineUnavailable
 from app.core.auth import CurrentUser
+from app.core.rate_limit import rate_limited
 from app.modules.brief import service
 from app.modules.brief.schemas import (
     BriefAnalyzeRequest, BriefOut, BriefPatchRequest, BriefReplyInput, BriefResponse, BriefUpdateReplyRequest,
@@ -32,6 +33,7 @@ async def get_brief(brief_id: UUID, user: CurrentUser) -> BriefOut:
 
 
 @router.post("/briefs/analyze", response_model=BriefOut, summary="Analyze a client request and persist the brief")
+@rate_limited("ai_brief")
 async def analyze_and_save(body: BriefAnalyzeRequest, user: CurrentUser) -> BriefOut:
     try:
         return await service.create_and_analyze_brief(user.id, body.raw_request or "", body.client_reply)
@@ -40,6 +42,7 @@ async def analyze_and_save(body: BriefAnalyzeRequest, user: CurrentUser) -> Brie
 
 
 @router.post("/briefs/{brief_id}/replies", response_model=BriefOut, summary="Append a client reply and re-analyze")
+@rate_limited("ai_brief")
 async def reply_brief(brief_id: UUID, body: BriefReplyInput, user: CurrentUser) -> BriefOut:
     try:
         return await service.add_reply_to_brief(brief_id, user.id, body.text)
@@ -54,6 +57,7 @@ async def patch_brief(brief_id: UUID, body: BriefPatchRequest, user: CurrentUser
 
 # ---- Stateless analysis routes ----
 @router.post("/brief/analyze", response_model=BriefResponse, summary="Stateless brief analysis")
+@rate_limited("ai_brief")
 async def analyze(body: BriefAnalyzeRequest, user: CurrentUser) -> BriefResponse:
     try:
         brief, cached, key = await service.analyze(body.raw_request or "", body.client_reply)
@@ -63,6 +67,7 @@ async def analyze(body: BriefAnalyzeRequest, user: CurrentUser) -> BriefResponse
 
 
 @router.post("/brief/update-reply", response_model=BriefResponse, summary="Stateless reply update")
+@rate_limited("ai_brief")
 async def update_reply(body: BriefUpdateReplyRequest, user: CurrentUser) -> BriefResponse:
     prev = body.previous_brief.model_dump(mode="json") if body.previous_brief else None
     try:
