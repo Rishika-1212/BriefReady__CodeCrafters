@@ -1,11 +1,15 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { Briefcase, CheckCircle2, Eye, EyeOff, Info, LogIn, Mail, ShieldCheck, UserRound, Zap } from 'lucide-react';
+import { Briefcase, CheckCircle2, Copy, Eye, EyeOff, Info, LogIn, Mail, ShieldCheck, UserRound, Zap } from 'lucide-react';
 import { AuthRateLimitError, useAuth } from '../../context/AuthContext';
 import { cn, errorMessage } from '../../lib/utils';
 import { AuthArt, LeafLogo } from '../../components/Illustrations';
 import { Button, Field, Segmented } from '../../components/ui/primitives';
 import type { Role } from '../../types';
+
+// Display-only testing hints. They are NOT used by any auth logic: sign-in still goes through Supabase and the API
+// verifies admin access against profiles.role.
+const DEMO_ADMIN = { email: 'admin@gmail.com', password: 'admin123' } as const;
 
 const ROLES: Array<{ value: Role; title: string; body: string; icon: typeof Briefcase }> = [
   { value: 'client', title: 'Client', body: 'I have work that needs doing', icon: Briefcase },
@@ -33,6 +37,23 @@ export default function AuthPage() {
   const [lockedUntil, setLockedUntil] = useState(0);
 
   const isAdminLogin = role === 'admin';
+  const [copied, setCopied] = useState(false);
+
+  const copyDemoCredentials = async () => {
+    try {
+      await navigator.clipboard.writeText(`Email: ${DEMO_ADMIN.email}\nPassword: ${DEMO_ADMIN.password}`);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setError('Could not copy to the clipboard. Select the text and copy it manually.');
+    }
+  };
+
+  const fillDemoCredentials = () => {
+    setEmail(DEMO_ADMIN.email);
+    setPassword(DEMO_ADMIN.password);
+    setError(null);
+  };
 
   // Hold the redirect while a sign-in is in flight so the admin role check can finish first.
   if (!loading && user && busy === null) return <Navigate to={from} replace />;
@@ -155,6 +176,28 @@ export default function AuthPage() {
               ))}
             </div>
           </div>
+
+          {isAdminLogin && (
+            <div className="mt-3 rounded-xl border border-[#F0DDB8] bg-[#FBF0DC] p-3.5 text-[13px] leading-relaxed text-[#7A4A08]" data-testid="demo-admin-card">
+              <p className="flex items-center gap-2 font-semibold">
+                <Info className="h-4 w-4 shrink-0" /> Demo Admin Credentials (Testing Only)
+              </p>
+              <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 font-mono text-xs">
+                <dt className="font-sans font-semibold">Email:</dt>
+                <dd className="break-all">{DEMO_ADMIN.email}</dd>
+                <dt className="font-sans font-semibold">Password:</dt>
+                <dd className="break-all">{DEMO_ADMIN.password}</dd>
+              </dl>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button type="button" variant="secondary" size="sm" icon={<Copy className="h-3.5 w-3.5" />} onClick={() => void copyDemoCredentials()}>
+                  {copied ? 'Copied' : 'Copy'}
+                </Button>
+                <Button type="button" variant="soft" size="sm" onClick={fillDemoCredentials}>
+                  Use demo credentials
+                </Button>
+              </div>
+            </div>
+          )}
 
           {!isAdminLogin && (
             <div className="mt-4">
