@@ -346,6 +346,10 @@ export const api = {
       if (isMockMode()) return mock.briefs.update(id, patch);
       return normalizeBrief(await http<Record<string, unknown>>('PATCH', `/api/v1/briefs/${id}`, patch));
     },
+    async delete(id: string): Promise<void> {
+      if (isMockMode()) return mock.briefs.delete(id);
+      await http<void>('DELETE', `/api/v1/briefs/${id}`);
+    },
   },
 
   tickets: {

@@ -52,6 +52,11 @@ async def patch_brief(brief_id: UUID, body: BriefPatchRequest, user: CurrentUser
     return await service.patch_brief(brief_id, user.id, title=body.title, deliverables=body.deliverables)
 
 
+@router.delete("/briefs/{brief_id}", status_code=204, summary="Delete a persisted brief (owner only)")
+async def delete_brief(brief_id: UUID, user: CurrentUser) -> None:
+    await service.delete_brief(brief_id, user.id)
+
+
 # ---- Stateless analysis routes ----
 @router.post("/brief/analyze", response_model=BriefResponse, summary="Stateless brief analysis")
 async def analyze(body: BriefAnalyzeRequest, user: CurrentUser) -> BriefResponse:
