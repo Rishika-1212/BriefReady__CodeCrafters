@@ -15,8 +15,11 @@ export function TicketDetailDrawer({
   ticketId,
   onClose,
   onChanged,
+  applicantsHint,
 }: {
   ticketId: string | null;
+  /** Applicant count already known by the caller (the single-ticket API hides it from non-owners). */
+  applicantsHint?: number;
   onClose: () => void;
   onChanged: () => void;
 }) {
@@ -82,7 +85,7 @@ export function TicketDetailDrawer({
         note: note.trim(),
         assumptions,
       });
-      setData({ ...ticket, my_proposal: proposal, proposals_count: ticket.proposals_count + 1 });
+      setData({ ...ticket, my_proposal: proposal, proposals_count: applicants + 1 });
       toast.success('Proposal sent. The client will be notified.');
       onChanged();
     } catch (e) {
@@ -138,6 +141,7 @@ export function TicketDetailDrawer({
   };
 
   const mine = ticket?.my_proposal ?? null;
+  const applicants = Math.max(ticket?.proposals_count ?? 0, applicantsHint ?? 0);
   const tbcCount =
     ticket?.tbc_count ??
     ticket?.counts.tbc ??
@@ -170,9 +174,9 @@ export function TicketDetailDrawer({
             </Card>
             <Card className="p-3.5">
               <p className="flex items-center gap-1.5 text-xs text-muted">
-                <UserRound className="h-3.5 w-3.5" /> Proposals
+                <UserRound className="h-3.5 w-3.5" /> Applicants
               </p>
-              <p className="mt-1 text-sm font-bold">{ticket.proposals_count} so far</p>
+              <p className="mt-1 text-sm font-bold">{applicants === 0 ? 'No one has applied yet' : `${applicants} freelancer${applicants === 1 ? '' : 's'} applied`}</p>
             </Card>
           </div>
 

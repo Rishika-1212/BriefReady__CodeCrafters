@@ -89,6 +89,9 @@ _POLICY_DEFS: dict[str, tuple[str, str]] = {
     "milestone": ("rate_limit_milestone", "milestone actions"),
     "review": ("rate_limit_review", "reviews"),
     "dispute": ("rate_limit_dispute", "disputes"),
+    "plan": ("rate_limit_plan", "plan actions"),
+    "plan_ai": ("rate_limit_plan_ai", "AI plan generations"),
+    "profile_write": ("rate_limit_profile_write", "profile updates"),
 }
 POLICY_NAMES = frozenset(_POLICY_DEFS)
 

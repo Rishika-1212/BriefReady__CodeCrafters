@@ -2,11 +2,12 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Menu, Sparkles, UserCheck, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { getApiMode, subscribeApiMode } from '../../lib/api';
+import { api, getApiMode, subscribeApiMode } from '../../lib/api';
+import { isDemoDataOn, setDemoDataOn } from '../../lib/mockFallback';
 import { ROLE_HOME, canAccessPath, roleLabel, roleSwitchOptions } from '../../lib/roleConfig';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { LeafLogo } from '../Illustrations';
-import { Button, Pill, Segmented, Spinner } from '../ui/primitives';
+import { Button, Pill, Segmented, Spinner, Switch } from '../ui/primitives';
 import { useToast } from '../ui/Toast';
 import type { Role } from '../../types';
 import { Sidebar } from './Sidebar';
@@ -33,8 +34,22 @@ function AppShell() {
   const { user, viewRole, isAdmin, canPreviewAdmin, setViewRole, signOut } = useAuth();
   const mode = useSyncExternalStore(subscribeApiMode, getApiMode, getApiMode);
   const isGuest = Boolean(user?.isGuest || user?.is_anonymous);
+  // Signed-in Supabase accounts are locked to their real role; only guest and local demo sessions may switch views.
+  const canSwitchRole = !isAdmin && (isGuest || Boolean(user?.isLocal));
 
   useEffect(() => setOpen(false), [location.pathname]);
+
+  // A freelancer finishes their profile before using the app. Guests skip it so the demo opens straight away.
+  useEffect(() => {
+    if (viewRole !== 'freelancer' || isGuest) return;
+    let alive = true;
+    api.profile.get().then((p) => {
+      if (alive && !p.onboarded) navigate('/onboarding', { replace: true });
+    }).catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [viewRole, isGuest, navigate]);
 
   useEffect(() => {
     if (!canAccessPath(viewRole, location.pathname)) {
@@ -48,6 +63,12 @@ function AppShell() {
     if (nextRole === 'admin' || !canAccessPath(nextRole, location.pathname)) {
       navigate(ROLE_HOME[nextRole], { replace: true });
     }
+  };
+
+  const demoOn = isDemoDataOn();
+  const toggleDemo = (on: boolean) => {
+    setDemoDataOn(on);
+    window.location.reload(); // every screen re-reads its data from the other dataset
   };
 
   const handleUpgradeGuest = async () => {
@@ -72,12 +93,20 @@ function AppShell() {
 
         <div className="hidden items-center gap-2 text-xs text-muted lg:flex">
           <Sparkles className="h-3.5 w-3.5 text-forest" />
-          <span className="font-medium">{isAdmin ? 'Admin console' : 'Demo Role / Guest Switcher'}</span>
+          <span className="font-medium">
+            {isAdmin
+              ? 'Admin console'
+              : mode === 'demo'
+                ? 'Not connected to the backend: accounts and data stay in this browser only'
+                : canSwitchRole
+                  ? 'Demo Role / Guest Switcher'
+                  : 'Connected to your account'}
+          </span>
           {mode === 'demo' && <Pill tone="sand">Demo data</Pill>}
         </div>
 
         <div className="ml-auto flex items-center gap-2.5">
-          {!isAdmin && (
+          {canSwitchRole && (
             <Segmented
               size="sm"
               label="Demo Role Switcher"
@@ -85,6 +114,12 @@ function AppShell() {
               onChange={handleRoleChange}
               options={roleSwitchOptions(canPreviewAdmin)}
             />
+          )}
+          {mode === 'demo' && !isAdmin && (
+            <span className="inline-flex items-center gap-2 text-xs font-semibold text-ink">
+              Demo data
+              <Switch checked={demoOn} onChange={toggleDemo} label="Demo data" />
+            </span>
           )}
           {isGuest && (
             <Button

@@ -77,7 +77,7 @@ export default function AuthPage() {
         if (res.needsConfirmation) {
           setNotice('Almost there. Check your inbox and confirm your email, then log in.');
           setMode('login');
-        } else navigate(from, { replace: true });
+        } else navigate(role === 'freelancer' ? '/onboarding' : from, { replace: true });
       } else {
         await signInWithEmail(email, password);
         navigate(from, { replace: true });

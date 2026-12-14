@@ -84,7 +84,7 @@ describe('Report Dispute (client and freelancer)', () => {
   it('sidebar shows Report Dispute right after Active Servers and before Settings (freelancer)', async () => {
     mount('/');
     const nav = await screen.findByRole('navigation', { name: 'Primary' }, T);
-    await waitFor(() => expect(navLabels(nav)).toEqual(['Workspace', 'Open Briefs & Jobs', 'Active Servers', 'Report Dispute', 'Warnings', 'Settings']), T);
+    await waitFor(() => expect(navLabels(nav)).toEqual(['Overview', 'Find Work', 'Workspace', 'Active Servers', 'Report Dispute', 'Warnings', 'Settings']), T);
   });
 
   it('client sidebar also has Report Dispute, below Project Servers and above Settings', async () => {

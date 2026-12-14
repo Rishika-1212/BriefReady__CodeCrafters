@@ -23,6 +23,9 @@ const AdminFreelancerDetailsPage = lazy(() => import('./features/admin/AdminFree
 const TicketsPage = lazy(() => import('./features/tickets/TicketsPage'));
 const FreelancerSearch = lazy(() => import('./features/search/FreelancerSearch'));
 const FreelancerWorkspace = lazy(() => import('./features/freelancers/FreelancerWorkspace'));
+const FindWorkPage = lazy(() => import('./features/freelancers/FindWorkPage'));
+const WorkspacePage = lazy(() => import('./features/freelancers/WorkspacePage'));
+const ProfileWizard = lazy(() => import('./features/profile/ProfileWizard'));
 const ServersPage = lazy(() => import('./features/servers/ServersPage'));
 const ReportDisputePage = lazy(() => import('./features/disputes/ReportDisputePage'));
 
@@ -39,6 +42,7 @@ export default function App() {
       <Suspense fallback={<LoadingBlock />}>
         <Routes>
           <Route path="/login" element={<AuthPage />} />
+          <Route path="/onboarding" element={<ProfileWizard />} />
           <Route element={<RequireAuth />}>
             <Route index element={<HomeSwitch />} />
             <Route path="brief/:id" element={<RoleGuard allow={['client']}><AnalysisResult /></RoleGuard>} />
@@ -46,6 +50,8 @@ export default function App() {
             <Route path="templates" element={<RoleGuard allow={['client']}><TemplatesPage /></RoleGuard>} />
             <Route path="search" element={<RoleGuard allow={['client']}><FreelancerSearch /></RoleGuard>} />
             <Route path="tickets" element={<RoleGuard allow={['client', 'freelancer']}><TicketsPage /></RoleGuard>} />
+            <Route path="find-work" element={<RoleGuard allow={['freelancer']}><FindWorkPage /></RoleGuard>} />
+            <Route path="workspace" element={<RoleGuard allow={['freelancer']}><WorkspacePage /></RoleGuard>} />
             <Route path="servers" element={<RoleGuard allow={['client', 'freelancer']}><ServersPage /></RoleGuard>} />
             <Route path="servers/:serverId" element={<RoleGuard allow={['client', 'freelancer']}><ServersPage /></RoleGuard>} />
             <Route path="servers/:serverId/:channelId" element={<RoleGuard allow={['client', 'freelancer']}><ServersPage /></RoleGuard>} />

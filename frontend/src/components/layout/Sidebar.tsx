@@ -3,6 +3,7 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   BellRing,
   Briefcase,
+  FolderKanban,
   FolderOpen,
   Gavel,
   LayoutDashboard,
@@ -11,6 +12,7 @@ import {
   MessagesSquare,
   Flag,
   Plus,
+  Search,
   Settings,
   ShieldAlert,
   Ticket,
@@ -46,8 +48,9 @@ const NAV_BY_ROLE: Record<Role, NavItem[]> = {
     { to: '/settings', label: 'Settings', icon: Settings },
   ],
   freelancer: [
-    { to: '/', label: 'Workspace', icon: Briefcase, end: true },
-    { to: '/tickets', label: 'Open Briefs & Jobs', icon: Ticket },
+    { to: '/', label: 'Overview', icon: LayoutDashboard, end: true },
+    { to: '/find-work', label: 'Find Work', icon: Search },
+    { to: '/workspace', label: 'Workspace', icon: FolderKanban },
     { to: '/servers', label: 'Active Servers', icon: MessagesSquare },
     { to: '/report-dispute', label: 'Report Dispute', icon: Flag },
     { to: '/warnings', label: 'Warnings', icon: BellRing },
@@ -64,13 +67,15 @@ const NAV_BY_ROLE: Record<Role, NavItem[]> = {
 
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { user, viewRole, isAdmin, canPreviewAdmin, setViewRole, signOut } = useAuth();
-  const navigate = useNavigate();
   const location = useLocation();
+  const navigate = useNavigate();
   const mode = useSyncExternalStore(subscribeApiMode, getApiMode, getApiMode);
 
   const navItems = NAV_BY_ROLE[viewRole] ?? NAV_BY_ROLE.client;
   const unreadWarnings = useUnreadWarnings(viewRole !== 'admin' && !isAdmin, location.pathname);
   const activeRoleLabel = roleLabel(viewRole);
+  // Signed-in Supabase accounts are locked to their real role; only guest and local demo sessions may switch views.
+  const canSwitchRole = !isAdmin && Boolean(user?.isGuest || user?.is_anonymous || user?.isLocal);
 
   const handleRoleChange = (nextRole: Role) => {
     setViewRole(nextRole);
@@ -98,17 +103,6 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           >
             <Plus className="h-4 w-4" strokeWidth={2.4} />
             New Analysis
-          </button>
-        ) : viewRole === 'freelancer' ? (
-          <button
-            onClick={() => {
-              navigate('/tickets');
-              onNavigate?.();
-            }}
-            className="flex h-11 w-full items-center gap-3 rounded-xl bg-forest px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-forest-dark"
-          >
-            <Ticket className="h-4 w-4" strokeWidth={2.2} />
-            Browse Open Briefs
           </button>
         ) : (
           <button
@@ -164,7 +158,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         <div className="mb-3 flex items-center justify-between">
           {isAdmin ? (
             <span className="text-xs font-semibold text-forest">Admin account</span>
-          ) : (
+          ) : canSwitchRole ? (
             <Segmented
               size="sm"
               label="Switch view"
@@ -172,6 +166,8 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
               onChange={handleRoleChange}
               options={roleSwitchOptions(canPreviewAdmin)}
             />
+          ) : (
+            <span />
           )}
           <span
             className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-muted"

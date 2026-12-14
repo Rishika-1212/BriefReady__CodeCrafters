@@ -96,6 +96,9 @@ class Settings(BaseSettings):
     rate_limit_milestone: str = "20/1m,200/1h"
     rate_limit_review: str = "5/1m,20/1h"
     rate_limit_dispute: str = "3/10m,10/1d"
+    rate_limit_plan: str = "20/1m,200/1h"            # plan edits / submit / respond / collaborators
+    rate_limit_plan_ai: str = "5/10m,20/1h"          # AI-backed plan generation, assets, prompt improvement
+    rate_limit_profile_write: str = "10/1m,60/1h"
     # duplicate-submission guard for business POSTs (app/core/idempotency.py)
     idempotency_key_ttl_s: int = 24 * 3600     # explicit `Idempotency-Key` header
     idempotency_duplicate_window_s: int = 10   # identical body without a key

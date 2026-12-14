@@ -15,11 +15,16 @@ export function FreelancerCard({
   onInvite,
   inviting,
   invited,
+  onView,
+  fit,
 }: {
   f: FreelancerResult;
   onInvite?: () => void;
   inviting?: boolean;
   invited?: boolean;
+  onView?: () => void;
+  /** How well this freelancer fits the selected project. */
+  fit?: { level: 'best' | 'good'; label: string } | null;
 }) {
   const av = AVAIL[f.availability] ?? AVAIL.available;
   return (
@@ -27,15 +32,16 @@ export function FreelancerCard({
       <div className="space-y-3">
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
-            <Avatar name={f.name} size={44} />
+            <button type="button" onClick={onView} disabled={!onView} aria-label={`View ${f.name}'s profile`} className="shrink-0 rounded-full"><Avatar name={f.name} size={44} /></button>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
-                <h3 className="truncate font-sans text-base font-bold text-ink">{f.name}</h3>
+                <h3 className="truncate font-sans text-base font-bold text-ink">{onView ? <button type="button" onClick={onView} className="truncate text-left hover:text-forest hover:underline">{f.name}</button> : f.name}</h3>
                 {f.is_new_talent && (
                   <Pill tone="amber" className="gap-1">
                     <Sparkles className="h-3 w-3" /> New talent
                   </Pill>
                 )}
+                {fit && <Pill tone={fit.level === 'best' ? 'green' : 'amber'} className="gap-1"><Sparkles className="h-3 w-3" /> {fit.label}</Pill>}
                 {f.is_demo && <Pill tone="neutral">Demo data</Pill>}
               </div>
               <p className="truncate text-xs text-muted">{f.headline}</p>

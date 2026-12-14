@@ -227,7 +227,7 @@ export interface ProposalDraft {
   degraded?: boolean;
 }
 
-export type ChannelKind = 'general' | 'requirements' | 'deliverables' | 'custom';
+export type ChannelKind = 'general' | 'progress' | 'requirements' | 'deliverables' | 'custom';
 
 export interface Channel {
   id: string;
@@ -718,4 +718,150 @@ export interface AdminFreelancerDetail extends AdminPerson {
   proposals: AdminFreelancerProposal[];
   clients: AdminCollaborator[];
   past_projects: Array<{ id: string; title: string; brief_summary: string; completed_at: string | null }>;
+}
+
+/* ───────── Freelancer: jobs, plans, build assets ───────── */
+
+/** A ticket the freelancer has applied to, with the state of their own proposal. */
+export interface FreelancerJob {
+  ticket: Ticket;
+  proposal: Proposal;
+  server_id: string | null;
+  /** Other freelancers who applied to the same ticket (excludes the caller). */
+  other_applicants: number;
+}
+
+export type PlanStatus = 'draft' | 'pending_client' | 'accepted' | 'changes_requested';
+
+export interface PlanSummaryItem {
+  id: string;
+  title: string;
+  detail: string;
+}
+
+export interface PlanSummary {
+  headline: string;
+  confirmed: PlanSummaryItem[];
+  unclear: PlanSummaryItem[];
+  missing: PlanSummaryItem[];
+  deliverables: PlanSummaryItem[];
+}
+
+export interface PlanTask {
+  id: string;
+  title: string;
+  hours: number;
+}
+
+export interface PlanMilestone {
+  id: string;
+  title: string;
+  due_date: string;
+  deliverable_id?: string | null;
+}
+
+export interface PlanMonth {
+  month: number;
+  title: string;
+  focus: string;
+  start_date: string;
+  end_date: string;
+  tasks: PlanTask[];
+  milestones: PlanMilestone[];
+}
+
+export interface PlanCost {
+  hourly_rate: number;
+  hours: number;
+  subtotal: number;
+  contingency_pct: number;
+  contingency: number;
+  /** System estimate (rounded). */
+  total: number;
+  per_month: Array<{ month: number; hours: number; amount: number }>;
+}
+
+export interface DiagramNode {
+  id: string;
+  label: string;
+  layer: number;
+}
+export interface PlanDiagram {
+  id: string;
+  title: string;
+  description: string;
+  nodes: DiagramNode[];
+  edges: Array<{ from: string; to: string; label?: string }>;
+}
+
+export interface PlanAssets {
+  diagrams: PlanDiagram[];
+  prompt: { text: string; improved: boolean; changes: string[]; original?: string | null };
+  prototype: { title: string; idea: string; screens: string[]; interactions: string[] };
+}
+
+export interface ProjectPlan {
+  id: string;
+  server_id: string;
+  version: number;
+  status: PlanStatus;
+  summary: PlanSummary;
+  months: PlanMonth[];
+  cost: PlanCost;
+  /** The price the freelancer is asking. Defaults to `cost.total`. */
+  final_cost: number;
+  /** Structure the first generated version had: [[task title, hours], ...] per month. Used to detect edits. */
+  baseline: { months: Array<Array<[string, number]>>; total_cost: number };
+  plan_note: string;
+  cost_note: string;
+  client_feedback: string | null;
+  assets: PlanAssets | null;
+  created_at: string;
+  updated_at: string;
+  submitted_at: string | null;
+  decided_at: string | null;
+}
+
+export interface PlanSaveInput {
+  months: PlanMonth[];
+  final_cost: number | null;
+  plan_note: string;
+  cost_note: string;
+}
+
+export interface EducationEntry { institution: string; degree: string; years: string; details: string }
+export interface ExperienceEntry { company: string; role: string; period: string; details: string }
+export interface ActivityEntry { title: string; details: string }
+export interface CertificateEntry { title: string; link: string }
+export interface ProjectLinkEntry { title: string; url: string }
+
+/** A freelancer's resume-style profile. Entered once at sign-up (no file upload) and shown to clients. */
+export interface FreelancerProfile {
+  display_name: string;
+  headline: string;
+  bio: string;
+  skills: string[];
+  min_project_budget: number;
+  availability: 'available' | 'part_time' | 'busy';
+  location: string;
+  portfolio_url?: string | null;
+  github_url?: string | null;
+  categories: string[];
+  phone: string;
+  contact_email: string;
+  education: EducationEntry[];
+  experience: ExperienceEntry[];
+  extracurricular: ActivityEntry[];
+  certificates: CertificateEntry[];
+  project_links: ProjectLinkEntry[];
+  onboarded: boolean;
+  /** Sent on the wizard's last step; the server then marks the profile complete. */
+  complete?: boolean;
+}
+
+export interface PublicFreelancerProfile extends FreelancerProfile {
+  id: string;
+  name: string;
+  /** True when phone and email were withheld: they unlock only after the proposal confirmation creates a project. */
+  contact_hidden?: boolean;
 }

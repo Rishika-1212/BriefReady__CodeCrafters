@@ -44,6 +44,8 @@ EXPECTED_MIGRATIONS = [
     "013_user_warnings.sql",
     "014_mutual_proposal_acceptance.sql",
     "015_confirmation_window_and_expiry.sql",
+    "016_freelancer_workflow.sql",
+    "017_freelancer_onboarding.sql",
 ]
 
 EXPECTED_TABLES = [

@@ -73,7 +73,9 @@ export function TicketCard({ ticket, onOpen }: { ticket: Ticket; onOpen: () => v
           </span>
           <span className="inline-flex items-center gap-1">
             <Send className="h-3.5 w-3.5" />
-            {(ticket.proposals_count ?? ticket.proposal_count ?? 0)} proposal{(ticket.proposals_count ?? ticket.proposal_count ?? 0) === 1 ? '' : 's'}
+            {(ticket.proposals_count ?? ticket.proposal_count ?? 0) === 0
+              ? 'Be the first to apply'
+              : `${ticket.proposals_count ?? ticket.proposal_count} freelancer${(ticket.proposals_count ?? ticket.proposal_count) === 1 ? '' : 's'} applied`}
           </span>
           {ticket.my_proposal && (
             <Pill tone="green" className="ml-auto">

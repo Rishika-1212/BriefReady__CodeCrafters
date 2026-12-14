@@ -1,21 +1,20 @@
-import { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { CalendarClock, Eye, LayoutTemplate, MessagesSquare, Plus, Rocket, Search as SearchIcon, Sparkles, Ticket as TicketIcon, Users } from 'lucide-react';
+import { useState } from 'react';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { CalendarClock, Eye, LayoutTemplate, MessagesSquare, Plus, Rocket, Sparkles, Ticket as TicketIcon, Users } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../lib/api';
-import { SKILL_OPTIONS } from '../../lib/analysis';
-import { useAsync, useDebounced } from '../../lib/hooks';
+import { useAsync } from '../../lib/hooks';
 import { errorMessage, formatDate } from '../../lib/utils';
 import { Button, Card, EmptyState, ErrorNotice, LoadingBlock, Pill, StatusBadge } from '../../components/ui/primitives';
 import { useToast } from '../../components/ui/Toast';
 import type { Ticket } from '../../types';
 import { ProposalReviewModal } from './ProposalReviewModal';
-import { budgetText, ReadinessBar, TICKET_STATUS, TicketCard } from './TicketCard';
-import { TicketDetailDrawer } from './TicketDetailDrawer';
+import { budgetText, ReadinessBar, TICKET_STATUS } from './TicketCard';
 
 export default function TicketsPage() {
   const { viewRole } = useAuth();
-  return viewRole === 'client' ? <ClientTickets /> : <FreelancerBoard />;
+  // Freelancers browse and track work in Find Work; this page is the client's ticket list.
+  return viewRole === 'client' ? <ClientTickets /> : <Navigate to="/find-work" replace />;
 }
 
 /* ───────────────────────── Client: my tickets ───────────────────────── */
@@ -119,91 +118,6 @@ function ClientTickets() {
       </div>
 
       <ProposalReviewModal ticket={reviewing} onClose={() => setReviewing(null)} onAccepted={reload} />
-    </div>
-  );
-}
-
-/* ───────────────────────── Freelancer: job board ───────────────────────── */
-
-type Sort = 'newest' | 'readiness' | 'budget';
-
-function FreelancerBoard() {
-  const [q, setQ] = useState('');
-  const [skill, setSkill] = useState('');
-  const [minB, setMinB] = useState('');
-  const [maxB, setMaxB] = useState('');
-  const [sort, setSort] = useState<Sort>('newest');
-  const [openId, setOpenId] = useState<string | null>(null);
-  const dq = useDebounced(q, 300);
-  const dmin = useDebounced(minB, 400);
-  const dmax = useDebounced(maxB, 400);
-
-  const { data, loading, error, reload } = useAsync(
-    () => api.tickets.list({ q: dq || undefined, skill: skill || undefined, budget_min: dmin ? Number(dmin) : undefined, budget_max: dmax ? Number(dmax) : undefined }),
-    [dq, skill, dmin, dmax],
-  );
-
-  const rows = useMemo(() => {
-    const list = [...(data ?? [])];
-    if (sort === 'readiness') list.sort((a, b) => b.readiness_score - a.readiness_score);
-    else if (sort === 'budget') list.sort((a, b) => b.budget_max - a.budget_max);
-    else list.sort((a, b) => +new Date(b.created_at) - +new Date(a.created_at));
-    return list;
-  }, [data, sort]);
-
-  const skillOptions = useMemo(() => {
-    const fromData = (data ?? []).flatMap((t) => t.skills);
-    return Array.from(new Set([...fromData, ...SKILL_OPTIONS])).sort();
-  }, [data]);
-
-  const clear = () => {
-    setQ('');
-    setSkill('');
-    setMinB('');
-    setMaxB('');
-  };
-  const filtered = Boolean(q || skill || minB || maxB);
-
-  return (
-    <div className="mx-auto max-w-[1180px] px-5 pb-20 pt-8 sm:px-8">
-      <h1 className="font-display text-[40px] font-semibold leading-tight text-forest">Open Briefs & Jobs</h1>
-      <p className="mt-1 max-w-2xl text-muted">Review confirmed scope, spot unclear TBC items before bidding, and draft scope-protected responses.</p>
-
-      <Card className="mt-6 grid gap-3 p-4 md:grid-cols-[minmax(0,1.6fr)_repeat(3,minmax(0,1fr))_auto]">
-        <div className="relative">
-          <SearchIcon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-soft" />
-          <input className="field !pl-10" placeholder="Search tickets" aria-label="Search tickets" value={q} onChange={(e) => setQ(e.target.value)} />
-        </div>
-        <select className="field" aria-label="Filter by skill" value={skill} onChange={(e) => setSkill(e.target.value)}>
-          <option value="">Any skill</option>
-          {skillOptions.map((s) => <option key={s} value={s}>{s}</option>)}
-        </select>
-        <input className="field" inputMode="numeric" placeholder="Min budget ₹" aria-label="Minimum budget" value={minB} onChange={(e) => setMinB(e.target.value.replace(/[^\d]/g, ''))} />
-        <input className="field" inputMode="numeric" placeholder="Max budget ₹" aria-label="Maximum budget" value={maxB} onChange={(e) => setMaxB(e.target.value.replace(/[^\d]/g, ''))} />
-        <select className="field" aria-label="Sort tickets" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-          <option value="newest">Newest</option>
-          <option value="readiness">Most ready</option>
-          <option value="budget">Highest budget</option>
-        </select>
-      </Card>
-
-      <div className="mt-5">
-        {error && <ErrorNotice message={error} onRetry={reload} />}
-        {loading && !data && <LoadingBlock label="Loading open tickets…" />}
-        {data && rows.length === 0 && (
-          <EmptyState
-            icon={<TicketIcon className="h-5 w-5" />}
-            title={filtered ? 'No tickets match these filters' : 'No open tickets right now'}
-            body={filtered ? 'Try a different skill or widen the budget range.' : 'New verified tickets appear here as clients publish them.'}
-            action={filtered ? <Button variant="secondary" onClick={clear}>Clear filters</Button> : undefined}
-          />
-        )}
-        <div className="grid gap-4 md:grid-cols-2">
-          {rows.map((t) => <TicketCard key={t.id} ticket={t} onOpen={() => setOpenId(t.id)} />)}
-        </div>
-      </div>
-
-      <TicketDetailDrawer ticketId={openId} onClose={() => setOpenId(null)} onChanged={reload} />
     </div>
   );
 }

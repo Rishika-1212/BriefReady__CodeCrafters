@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowRight, BarChart3, CheckCircle2, ChevronRight, Clock, FileText, LayoutTemplate, PlayCircle, Sparkles, Zap } from 'lucide-react';
+import { ArrowRight, BarChart3, CheckCircle2, ChevronRight, Clock, FileText, LayoutTemplate, PlayCircle, Sparkles, Wand2, Zap } from 'lucide-react';
 import { api } from '../../lib/api';
 import { countItems } from '../../lib/analysis';
 import { useAsync } from '../../lib/hooks';
+import { improveRequirement } from '../../lib/planner';
+import { useToast } from '../../components/ui/Toast';
 import { cn, errorMessage, formatWhen } from '../../lib/utils';
 import { HeroArt, DemoArt, SprigArt, WaveBackdrop } from '../../components/Illustrations';
 import { StatCard } from '../../components/StatCard';
@@ -60,6 +62,13 @@ export default function BriefHome() {
 
   const recent = (briefs.data ?? []).slice(0, 3);
 
+  const toast = useToast();
+  const improveText = () => {
+    const out = improveRequirement(text);
+    setText(out.text.slice(0, MAX_CHARS));
+    toast.success(out.changes.join('. '));
+  };
+
   const loadExample = () => {
     setText(EXAMPLE_REQUEST);
     setError(null);
@@ -115,7 +124,7 @@ export default function BriefHome() {
                 }}
                 disabled={busy}
                 placeholder="Describe the project you want to build..."
-                aria-label="Project brief"
+                aria-label="Client message"
                 aria-invalid={Boolean(error)}
                 rows={5}
                 className="mt-4 min-h-[128px] w-full resize-y rounded-xl border border-[#E6DFCC] bg-white/90 px-4 py-3.5 text-[15px] leading-relaxed text-ink outline-none transition placeholder:text-muted-soft focus:border-forest focus:ring-2 focus:ring-forest/15 disabled:opacity-70"
@@ -129,6 +138,9 @@ export default function BriefHome() {
                 <div className="flex flex-wrap items-center gap-2">
                   <Button variant="secondary" size="sm" icon={<LayoutTemplate className="h-3.5 w-3.5" />} onClick={() => navigate('/templates')} disabled={busy}>
                     Create from Template
+                  </Button>
+                  <Button variant="secondary" size="sm" icon={<Wand2 className="h-3.5 w-3.5" />} onClick={improveText} disabled={busy || text.trim().length < 5}>
+                    Improve my text
                   </Button>
                   <Button variant="butter" size="sm" icon={<Zap className="h-3.5 w-3.5" />} onClick={loadExample} disabled={busy}>
                     Try Example
