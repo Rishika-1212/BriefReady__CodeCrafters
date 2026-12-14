@@ -31,7 +31,28 @@ export default function AnalysisResult() {
   const [exportOpen, setExportOpen] = useState(false);
   const [enabled, setEnabled] = useState<Record<string, boolean>>({});
   const [title, setTitle] = useState('');
+  const [savingTitle, setSavingTitle] = useState(false);
+  const [savingDeliverables, setSavingDeliverables] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [retryAction, setRetryAction] = useState<(() => void) | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout>>();
+  const aliveRef = useRef(true);
+  const activeIdRef = useRef(id);
+  const confirmedDeliverablesRef = useRef<Deliverable[] | null>(null);
+
+  useEffect(() => {
+    aliveRef.current = true;
+    activeIdRef.current = id;
+    setSaveError(null);
+    setRetryAction(null);
+    setSavingTitle(false);
+    setSavingDeliverables(false);
+    confirmedDeliverablesRef.current = null;
+    return () => {
+      aliveRef.current = false;
+      clearTimeout(saveTimer.current);
+    };
+  }, [id]);
 
   useEffect(() => {
     if (!brief) return;
@@ -40,11 +61,12 @@ export default function AnalysisResult() {
   }, [brief?.id, brief?.readiness_score, brief?.items.length]);
 
   useEffect(() => {
-    if (brief) setTitle(brief.title);
+    if (brief) {
+      setTitle(brief.title);
+      confirmedDeliverablesRef.current = brief.deliverables;
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [brief?.id]);
-
-  useEffect(() => () => clearTimeout(saveTimer.current), []);
 
   const scenario = useMemo(() => (brief ? computeScenario(brief, enabled) : null), [brief, enabled]);
   const counts = useMemo(() => countItems(brief?.items ?? []), [brief]);
@@ -85,22 +107,70 @@ export default function AnalysisResult() {
   const pill = STATUS_PILL[brief.status];
   const tbcCount = counts.unclear + counts.missing;
 
+  const commitDeliverables = async (targetId: string, next: Deliverable[]) => {
+    if (savingDeliverables) return;
+    setSavingDeliverables(true);
+    setSaveError(null);
+    setRetryAction(null);
+    try {
+      const updated = await api.briefs.update(targetId, { deliverables: next });
+      if (!aliveRef.current || activeIdRef.current !== targetId) return;
+      confirmedDeliverablesRef.current = updated.deliverables;
+      setData(updated);
+    } catch (e: unknown) {
+      if (!aliveRef.current || activeIdRef.current !== targetId) return;
+      const rollback = confirmedDeliverablesRef.current ?? brief.deliverables;
+      setData((cur) => (cur ? { ...cur, deliverables: rollback } : cur));
+      const msg = errorMessage(e, 'Could not save deliverables.');
+      setSaveError(msg);
+      setRetryAction(() => () => void commitDeliverables(targetId, next));
+      toast.error(msg);
+    } finally {
+      if (aliveRef.current && activeIdRef.current === targetId) {
+        setSavingDeliverables(false);
+      }
+    }
+  };
+
   const saveDeliverables = (next: Deliverable[]) => {
+    if (savingDeliverables) return;
+    const targetId = brief.id;
     setData({ ...brief, deliverables: next });
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => {
-      api.briefs.update(brief.id, { deliverables: next }).catch((e: unknown) => toast.error(errorMessage(e, 'Could not save deliverables.')));
+      void commitDeliverables(targetId, next);
     }, 600);
   };
 
-  const saveTitle = () => {
-    const t = title.trim();
+  const saveTitle = async (overrideTitle?: string) => {
+    if (savingTitle) return;
+    const t = (overrideTitle ?? title).trim();
     if (!t || t === brief.title) {
       setTitle(brief.title);
       return;
     }
-    setData({ ...brief, title: t });
-    api.briefs.update(brief.id, { title: t }).catch((e: unknown) => toast.error(errorMessage(e, 'Could not rename the brief.')));
+    const targetId = brief.id;
+    const prevTitle = brief.title;
+    setSavingTitle(true);
+    setSaveError(null);
+    setRetryAction(null);
+    try {
+      const updated = await api.briefs.update(targetId, { title: t });
+      if (!aliveRef.current || activeIdRef.current !== targetId) return;
+      setData(updated);
+      setTitle(updated.title);
+    } catch (e: unknown) {
+      if (!aliveRef.current || activeIdRef.current !== targetId) return;
+      setTitle(prevTitle);
+      const msg = errorMessage(e, 'Could not rename the brief.');
+      setSaveError(msg);
+      setRetryAction(() => () => void saveTitle(t));
+      toast.error(msg);
+    } finally {
+      if (aliveRef.current && activeIdRef.current === targetId) {
+        setSavingTitle(false);
+      }
+    }
   };
 
   const exportAs = (kind: 'md' | 'json') => {
@@ -122,7 +192,7 @@ export default function AnalysisResult() {
           <input
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            onBlur={saveTitle}
+            onBlur={() => void saveTitle()}
             onKeyDown={(e) => {
               if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
             }}
@@ -171,6 +241,20 @@ export default function AnalysisResult() {
           )}
         </div>
       </header>
+
+      {saveError && (
+        <div
+          role="alert"
+          className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-bad/30 bg-bad-soft/60 px-3.5 py-2.5 text-xs text-bad"
+        >
+          <span>{saveError}</span>
+          {retryAction && (
+            <Button size="sm" variant="secondary" onClick={retryAction} disabled={savingTitle || savingDeliverables}>
+              Retry
+            </Button>
+          )}
+        </div>
+      )}
 
       <div className="mt-7 grid gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
         <div className="lg:sticky lg:top-6 lg:self-start">

@@ -27,6 +27,7 @@ export function PublishTicketModal({
   const [deadline, setDeadline] = useState('');
   const [busy, setBusy] = useState<'draft' | 'publish' | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const counts = countItems(brief.items);
 
   useEffect(() => {
@@ -36,9 +37,11 @@ export function PublishTicketModal({
     setMax(defaults.budget_max ? String(defaults.budget_max) : '');
     setDeadline('');
     setErrors({});
+    setSubmitError(null);
   }, [open, defaults]);
 
   const submit = async (publish: boolean) => {
+    if (busy !== null) return;
     const next: Record<string, string> = {};
     const lo = Number(min);
     const hi = Number(max);
@@ -47,6 +50,7 @@ export function PublishTicketModal({
     if (!Number.isFinite(hi) || hi < lo) next.max = 'Maximum must be at least the minimum.';
     if (deadline && new Date(deadline).getTime() < Date.now() - 86_400_000) next.deadline = 'Pick a date in the future.';
     setErrors(next);
+    setSubmitError(null);
     if (Object.keys(next).length > 0) return;
 
     setBusy(publish ? 'publish' : 'draft');
@@ -62,7 +66,9 @@ export function PublishTicketModal({
       toast.success(publish ? 'Ticket published. Freelancers can now see your verified brief.' : 'Saved as a draft ticket.');
       onDone(ticket, publish);
     } catch (e) {
-      toast.error(errorMessage(e));
+      const msg = errorMessage(e, 'Could not create ticket.');
+      setSubmitError(msg);
+      toast.error(msg);
     } finally {
       setBusy(null);
     }
@@ -86,6 +92,11 @@ export function PublishTicketModal({
       }
     >
       <div className="space-y-5">
+        {submitError && (
+          <div role="alert" className="rounded-xl border border-bad/30 bg-bad-soft/60 px-3.5 py-2.5 text-xs text-bad">
+            {submitError}
+          </div>
+        )}
         <div className="rounded-xl border border-line bg-white/70 p-4">
           <p className="text-sm font-semibold">{brief.title}</p>
           <div className="mt-2 flex flex-wrap items-center gap-2">

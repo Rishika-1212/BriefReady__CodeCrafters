@@ -1,6 +1,7 @@
 import { mock } from './mockFallback';
 import { countItems } from './analysis';
 import { supabase } from './supabase';
+import { assertApiModeAllowed } from './apiModeGuard';
 import type {
   Brief,
   BriefItem,
@@ -41,6 +42,10 @@ export function setGuestDemoMode(enabled: boolean): void {
   guestDemoMode = enabled;
   modeListeners.forEach((listener) => listener());
 }
+
+export { assertApiModeAllowed };
+
+assertApiModeAllowed(import.meta.env);
 
 export function isMockMode(): boolean {
   return !API_BASE_URL || guestDemoMode;
@@ -85,6 +90,16 @@ async function authHeaders(): Promise<Record<string, string>> {
   return headers;
 }
 
+function defaultStatusMessage(status: number): string {
+  if (status === 401) return 'Your session has expired. Please sign in again.';
+  if (status === 403) return 'You do not have permission to perform this action.';
+  if (status === 404) return 'The requested resource was not found.';
+  if (status === 409) return 'This action conflicts with the current state. Please refresh and try again.';
+  if (status === 422) return 'Please check your input and try again.';
+  if (status >= 500) return 'Server error. Please try again later.';
+  return `Request failed (${status})`;
+}
+
 async function http<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`${API_BASE_URL}${path}`, {
     method,
@@ -92,7 +107,7 @@ async function http<T>(method: string, path: string, body?: unknown): Promise<T>
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   if (!res.ok) {
-    let detail = `Request failed (${res.status})`;
+    let detail = defaultStatusMessage(res.status);
     try {
       const data = await res.json();
       if (typeof data?.detail === 'string') detail = data.detail;
@@ -438,10 +453,19 @@ export const api = {
       if (isMockMode()) return mock.tickets.submitProposal(id, input);
       return normalizeProposal(await http<Record<string, unknown>>('POST', `/api/v1/tickets/${id}/proposals`, input));
     },
-    async acceptProposal(proposalId: string): Promise<ProjectServer> {
+    async acceptProposal(proposalId: string): Promise<ProjectServer | null> {
       if (isMockMode()) return mock.tickets.acceptProposal(proposalId);
-      const res = await http<{ server_id: string }>('POST', `/api/v1/proposals/${proposalId}/accept`);
+      const res = await http<{ server_id?: string | null }>('POST', `/api/v1/proposals/${proposalId}/accept`);
+      return res.server_id ? api.servers.get(res.server_id) : null;
+    },
+    async confirmProposal(proposalId: string): Promise<ProjectServer> {
+      if (isMockMode()) return mock.tickets.confirmProposal(proposalId);
+      const res = await http<{ server_id: string }>('POST', `/api/v1/proposals/${proposalId}/confirm`);
       return api.servers.get(res.server_id);
+    },
+    declineProposal(proposalId: string): Promise<{ proposal_id: string; status: string }> {
+      if (isMockMode()) return mock.tickets.declineProposal(proposalId);
+      return http('POST', `/api/v1/proposals/${proposalId}/decline`);
     },
     withdrawProposal(proposalId: string): Promise<{ proposal_id: string; ticket_id: string; ticket_status: string; server_archived: boolean }> {
       if (isMockMode()) return mock.tickets.withdrawProposal(proposalId);
