@@ -398,3 +398,40 @@ export function improvePrompt(raw: string, fallbackBase: string): PromptImprovem
   if (changes.length === 0) changes.push('Prompt was already clear. No changes needed');
   return { text, changes };
 }
+
+/* ───────── light text clean-up for anything the freelancer types (notes, task and milestone names) ───────── */
+
+/** Fixes common spelling mistakes, spacing and sentence capitals. Never adds content. */
+export function polishText(raw: string, opts: { sentence?: boolean } = {}): string {
+  let text = raw.replace(/\r\n/g, '\n').replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  if (!text) return text;
+  text = text.replace(/\b[A-Za-z]+\b/g, (w) => {
+    const hit = TYPOS[w.toLowerCase()];
+    if (!hit) return w;
+    return w[0] === w[0].toUpperCase() ? hit[0].toUpperCase() + hit.slice(1) : hit;
+  });
+  text = text.replace(/\bi\b/g, 'I').replace(/\s+([,.!?;:])/g, '$1');
+  text = text.replace(/(^|[.!?]\s+)([a-z])/g, (_m, p: string, c: string) => `${p}${c.toUpperCase()}`);
+  if (opts.sentence && !/[.!?:]$/.test(text)) text += '.';
+  return text;
+}
+
+/** For the client's project description: clean it up and list what a freelancer will still need to ask. */
+export function improveRequirement(raw: string): PromptImprovement {
+  const changes: string[] = [];
+  let text = polishText(raw);
+  if (text !== raw.trim()) changes.push('Fixed spelling, spacing and capital letters');
+  const missing: string[] = [];
+  if (!/(₹|rs\.?\s?\d|inr|\$|budget)/i.test(text)) missing.push('your budget');
+  if (!/(deadline|within|weeks?|months?|days?|by\s+\d|launch|\bdue\b)/i.test(text)) missing.push('when you need it live');
+  if (!/(web|website|app|android|ios|mobile|dashboard|api|landing|store|portal)/i.test(text)) missing.push('what you are building (website, app, dashboard…)');
+  if (!/(users?|customers?|admin|staff|members?|visitors?)/i.test(text)) missing.push('who will use it');
+  if (!/(logo|photos?|content|brand|design|figma|copy|assets?)/i.test(text)) missing.push('what material you will provide (logo, photos, content)');
+  if (text && !/[.!?]$/.test(text)) text += '.';
+  if (missing.length > 0) {
+    text += `\n\nAlso, please confirm: ${missing.join('; ')}.`;
+    changes.push(`Added questions about ${missing.length} missing detail${missing.length === 1 ? '' : 's'}`);
+  }
+  if (changes.length === 0) changes.push('Your description is already clear');
+  return { text, changes };
+}

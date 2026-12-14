@@ -1,12 +1,15 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useNavigate } from 'react-router-dom';
 
 import { Database, LifeBuoy, LogOut, Mail, RefreshCw, UserRound } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { API_BASE_URL, getApiMode, subscribeApiMode } from '../../lib/api';
+import { API_BASE_URL, api, getApiMode, subscribeApiMode } from '../../lib/api';
 import { isDemoDataOn, resetMockData, setDemoDataOn } from '../../lib/mockFallback';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import { Avatar, Button, Card, Field, Pill, Switch } from '../../components/ui/primitives';
 import { useToast } from '../../components/ui/Toast';
+import { ProfileDetails } from '../profile/FreelancerProfileModal';
+import type { PublicFreelancerProfile } from '../../types';
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -23,6 +26,34 @@ export const SUPPORT_EMAIL = import.meta.env.VITE_SUPPORT_EMAIL?.trim() || 'supp
 const TICKET_TOPICS = ['Account and login', 'Proposals and projects', 'Plans and pricing', 'Payments and invoices', 'Bug report', 'Something else'];
 
 /** Help Center: composes a ticket as an email to the support address, in the user's own mail app. */
+/** The freelancer sees everything they entered, and edits it in the same wizard used at sign-up. */
+function FreelancerProfileCard() {
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const [p, setP] = useState<PublicFreelancerProfile | null>(null);
+  useEffect(() => {
+    let alive = true;
+    api.profile.get().then((d) => alive && setP({ ...d, id: user?.id ?? '', name: d.display_name || user?.name || 'You' })).catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [user]);
+  return (
+    <Card className="mt-5 p-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="font-sans text-lg font-bold">Your freelancer profile</h2>
+          <p className="text-sm text-muted">This is exactly what clients see when they open your name.</p>
+        </div>
+        <Button variant="secondary" onClick={() => navigate('/onboarding?edit=1')}>Edit profile</Button>
+      </div>
+      <div className="mt-2 border-t border-line pt-2">
+        {p ? <ProfileDetails p={p} /> : <p className="mt-3 text-sm text-muted">Loading your profile…</p>}
+      </div>
+    </Card>
+  );
+}
+
 function HelpCenter() {
   const { user, viewRole } = useAuth();
   const toast = useToast();
@@ -145,6 +176,8 @@ export default function SettingsPage() {
           </Button>
         </Card>
       )}
+
+      {viewRole === 'freelancer' && <FreelancerProfileCard />}
 
       <HelpCenter />
 

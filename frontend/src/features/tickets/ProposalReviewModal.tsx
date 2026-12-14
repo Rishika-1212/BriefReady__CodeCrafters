@@ -1,3 +1,4 @@
+import { FreelancerProfileModal } from '../profile/FreelancerProfileModal';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Clock, ShieldCheck, Star } from 'lucide-react';
@@ -28,6 +29,7 @@ export function ProposalReviewModal({ ticket, onClose, onAccepted }: { ticket: T
   const toast = useToast();
   const { data, loading, error, reload } = useAsync(() => (ticket ? api.tickets.proposals(ticket.id) : Promise.resolve([])), [ticket?.id]);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<string | null>(null);
   const [acceptError, setAcceptError] = useState<string | null>(null);
 
   const proposals = data ?? [];
@@ -81,7 +83,7 @@ export function ProposalReviewModal({ ticket, onClose, onAccepted }: { ticket: T
             <div className="flex items-center gap-3">
               <Avatar name={p.freelancer_name} size={40} />
               <div className="min-w-0">
-                <p className="truncate text-sm font-bold">{p.freelancer_name}</p>
+                <button type="button" className="truncate text-left text-sm font-bold hover:text-forest hover:underline" onClick={() => setViewing(p.freelancer_id)}>{p.freelancer_name}</button>
                 <p className="flex items-center gap-2 text-xs text-muted">
                   {(p.reviews_count ?? p.review_count ?? 0) > 0 ? (
                     <span className="inline-flex items-center gap-1"><Star className="h-3 w-3 fill-[#E8A93A] text-[#E8A93A]" /> {Number(p.rating ?? p.rating_avg ?? 0).toFixed(1)} ({p.reviews_count ?? p.review_count ?? 0})</span>
@@ -135,6 +137,7 @@ export function ProposalReviewModal({ ticket, onClose, onAccepted }: { ticket: T
           </Card>
         ))}
       </div>
+      <FreelancerProfileModal freelancerId={viewing} onClose={() => setViewing(null)} />
     </Modal>
   );
 }

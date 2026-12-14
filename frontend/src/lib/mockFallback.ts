@@ -1,4 +1,6 @@
 import type {
+  FreelancerProfile,
+  PublicFreelancerProfile,
   Brief,
   BriefPatch,
   BriefVersion,
@@ -14,6 +16,7 @@ import type {
   Milestone,
   MilestoneStatus,
   PlanAssets,
+  PlanMonth,
   PlanSaveInput,
   ProjectPlan,
   Proposal,
@@ -28,7 +31,8 @@ import type {
   TicketFilters,
   TicketStatus,
 } from '../types';
-import { buildAssets, buildSummary, estimateCost, generatePlan, improvePrompt, buildPrompt, normalizeMonths, planDiffers, baselineOf, unresolvedCount } from './planner';
+import { EMPTY_FREELANCER_PROFILE } from './profileOptions';
+import { buildAssets, buildSummary, estimateCost, generatePlan, improvePrompt, buildPrompt, normalizeMonths, planDiffers, baselineOf, unresolvedCount, polishText } from './planner';
 import { applyReply, countItems, createBriefFromText, detectScopeDrift, readiness } from './analysis';
 import { isoFromNow, uid } from './utils';
 
@@ -259,6 +263,31 @@ const FREELANCERS: FreelancerRecord[] = [
 ];
 
 const FREELANCER_BY_ID = new Map(FREELANCERS.map((f) => [f.id, f]));
+
+/* Freelancers who set up a profile in this browser, so one person can test the client search with their own freelancer account. */
+const PROFILES_KEY = 'briefready.freelancerProfiles';
+
+function readProfiles(): Record<string, FreelancerProfile> {
+  try {
+    return JSON.parse(localStorage.getItem(PROFILES_KEY) ?? '{}') as Record<string, FreelancerProfile>;
+  } catch {
+    return {};
+  }
+}
+
+function profileRecord(id: string, p: FreelancerProfile): FreelancerRecord {
+  return {
+    id, name: p.display_name || 'New freelancer', headline: p.headline, skills: p.skills, min_project_budget: p.min_project_budget,
+    max_project_budget: Math.max(p.min_project_budget, 500000), availability: p.availability, location: p.location,
+    rating: 0, reviews_count: 0, projects_completed: 0, completion_rate: 1, active_days_ago: 0, bio: p.bio,
+  };
+}
+
+/** The sample freelancers appear only while Demo data is on. Real profiles saved in this browser always appear. */
+function directory(): FreelancerRecord[] {
+  const own = Object.entries(readProfiles()).filter(([, p]) => p.display_name || p.headline || p.skills.length).map(([id, p]) => profileRecord(id, p));
+  return [...(isDemoDataOn() ? FREELANCERS : []), ...own];
+}
 const STOP = new Set(['and', 'the', 'for', 'with', 'need', 'want', 'build', 'site', 'app', 'website', 'a', 'an', 'to', 'of', 'in', 'on']);
 
 function tokenize(s: string): string[] {
@@ -310,13 +339,13 @@ function toResult(f: FreelancerRecord, tokens: string[], wanted: string[]): Free
     },
     is_new_talent: f.reviews_count < 3,
     reserved_slot: false,
-    is_demo: true,
+    is_demo: FREELANCER_BY_ID.has(f.id),
   };
 }
 
 function rankFreelancers(tokens: string[], params: FreelancerSearchParams, reasonsFor?: (f: FreelancerRecord) => string[]): FreelancerResult[] {
   const wanted = (params.skills ?? []).map((s) => s.toLowerCase());
-  const rows = FREELANCERS.filter((f) => {
+  const rows = directory().filter((f) => {
     if (params.budget_max && f.min_project_budget > params.budget_max) return false;
     if (params.availability && params.availability !== 'any' && f.availability !== params.availability) return false;
     if (wanted.length > 0 && !f.skills.some((s) => wanted.includes(s.toLowerCase()))) return false;
@@ -688,6 +717,15 @@ function ensureProgressChannel(server: ProjectServer): Channel {
   return ch;
 }
 
+function polishMonths(months: PlanMonth[]): void {
+  for (const m of months) {
+    m.title = polishText(m.title);
+    m.focus = polishText(m.focus);
+    for (const t of m.tasks) t.title = polishText(t.title);
+    for (const ms of m.milestones) ms.title = polishText(ms.title);
+  }
+}
+
 function applyPlanEdit(serverId: string, input: PlanSaveInput, strict: boolean): ProjectPlan {
   const server = findServer(serverId);
   const plan = latestPlan(serverId);
@@ -695,6 +733,8 @@ function applyPlanEdit(serverId: string, input: PlanSaveInput, strict: boolean):
   if (!isMine(server.freelancer_id)) throw new Error('Only the freelancer on this project can edit the plan');
   if (plan.status === 'pending_client' || plan.status === 'accepted') throw new Error('The plan is with the client or accepted, so it is locked');
   const months = normalizeMonths(input.months);
+  polishMonths(months);
+  input = { ...input, plan_note: polishText(input.plan_note, { sentence: true }), cost_note: polishText(input.cost_note, { sentence: true }) };
   if (months.length === 0 || months.some((m) => m.tasks.length === 0)) throw new Error('Every month needs at least one task');
   if (months.length > 12) throw new Error('A plan can span at most 12 months');
   const cost = estimateCost(months, unresolvedCount(plan.summary));
@@ -1355,6 +1395,40 @@ export const mock = {
       return out(r);
     },
   },
+  profile: {
+    async get(): Promise<FreelancerProfile> {
+      await delay(120);
+      const saved = readProfiles()[me.id];
+      // Guests and sample accounts skip onboarding so the demo opens straight away.
+      return saved ?? { ...EMPTY_FREELANCER_PROFILE, display_name: me.name, contact_email: '', onboarded: Boolean(me.isGuest) };
+    },
+    async save(input: Partial<FreelancerProfile>): Promise<FreelancerProfile> {
+      await delay(250);
+      const all = readProfiles();
+      const prev = all[me.id] ?? { ...EMPTY_FREELANCER_PROFILE, display_name: me.name };
+      const next: FreelancerProfile = { ...prev, ...input, onboarded: Boolean(prev.onboarded || input.complete) };
+      next.skills = Array.from(new Set(next.skills.map((s) => s.trim()).filter(Boolean)));
+      if (input.complete && (next.categories.length === 0 || next.skills.length === 0 || !/^\+?[0-9]{7,15}$/.test(next.phone.trim()) || !next.contact_email.includes('@'))) {
+        throw new Error('Choose at least one area, add your phone number and email, and add at least one skill.');
+      }
+      delete next.complete;
+      all[me.id] = next;
+      localStorage.setItem(PROFILES_KEY, JSON.stringify(all));
+      return next;
+    },
+    async of(id: string): Promise<PublicFreelancerProfile> {
+      await delay(150);
+      const saved = readProfiles()[id];
+      if (saved) return { ...EMPTY_FREELANCER_PROFILE, ...saved, id, name: saved.display_name || 'Freelancer' };
+      const f = FREELANCER_BY_ID.get(id);
+      if (!f) throw new Error('Freelancer not found');
+      return {
+        ...EMPTY_FREELANCER_PROFILE, id, name: f.name, display_name: f.name, headline: f.headline, bio: f.bio, skills: f.skills,
+        min_project_budget: f.min_project_budget, availability: f.availability, location: f.location, onboarded: true,
+      };
+    },
+  },
+
   freelancer: {
     async jobs(): Promise<FreelancerJob[]> {
       await delay(250);

@@ -20,7 +20,7 @@ const TILES: Array<{ key: TileKey; label: string; tone: string }> = [
   { key: 'deliverables', label: 'Deliverables', tone: 'text-forest' },
 ];
 
-function SummaryTiles({ summary }: { summary: PlanSummary }) {
+function SummaryTiles({ summary, onAsk, asking }: { summary: PlanSummary; onAsk?: () => void; asking?: boolean }) {
   const [open, setOpen] = useState<TileKey | null>(null);
   const list: PlanSummaryItem[] = open ? summary[open] : [];
   return (
@@ -42,6 +42,12 @@ function SummaryTiles({ summary }: { summary: PlanSummary }) {
           </button>
         ))}
       </div>
+      {onAsk && summary.unclear.length + summary.missing.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-3 rounded-2xl border border-[#F0DDB8] bg-[#FBF0DC] px-4 py-3 text-sm text-[#7A4A08]">
+          <span className="flex-1">{summary.unclear.length} unclear and {summary.missing.length} missing items. Only you can see this breakdown; ask the client to clarify them in the project server.</span>
+          <Button size="sm" variant="secondary" loading={asking} onClick={onAsk}>Ask the client to clarify</Button>
+        </div>
+      )}
       {open && (
         <ul className="mt-3 space-y-2 rounded-2xl border border-line bg-white/70 p-4">
           {list.length === 0 && <li className="text-sm text-muted">Nothing here.</li>}
@@ -66,6 +72,7 @@ function ProjectWorkspace({ job }: { job: FreelancerJob }) {
     return api.plans.get(serverId);
   }, [serverId]);
   const [generating, setGenerating] = useState(false);
+  const [asking, setAsking] = useState(false);
 
   const plan = planState.data;
   const setPlan = (p: ProjectPlan) => planState.setData(p);
@@ -81,6 +88,26 @@ function ProjectWorkspace({ job }: { job: FreelancerJob }) {
       toast.error(errorMessage(e));
     } finally {
       setGenerating(false);
+    }
+  };
+
+  // The freelancer sees confirmed / unclear / missing; the client never does. This turns the gaps into questions for the client.
+  const askClient = async (summary: PlanSummary) => {
+    const general = server.data?.channels.find((c) => c.kind === 'general');
+    if (!general) {
+      toast.error('The #general channel is not available yet.');
+      return;
+    }
+    const lines = (title: string, items: PlanSummaryItem[]) => (items.length ? [`${title}:`, ...items.map((i) => `- ${i.title}${i.detail ? `: ${i.detail}` : ''}`), ''] : []);
+    const body = ['Hi! Before I finalise the plan, could you please clarify the points below?', '', ...lines('Not clear yet', summary.unclear), ...lines('Not mentioned yet', summary.missing)].join('\n').trim();
+    setAsking(true);
+    try {
+      await api.servers.sendMessage(general.id, { body });
+      toast.success('Your questions were posted in #general for the client.');
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setAsking(false);
     }
   };
 
@@ -112,7 +139,7 @@ function ProjectWorkspace({ job }: { job: FreelancerJob }) {
         {server.error && <ErrorNotice message={server.error} onRetry={server.reload} />}
         {planState.error && <ErrorNotice message={planState.error} onRetry={planState.reload} />}
         {plan ? (
-          <SummaryTiles summary={plan.summary} />
+          <SummaryTiles summary={plan.summary} onAsk={() => void askClient(plan.summary)} asking={asking} />
         ) : (
           server.data &&
           previewSummary && (

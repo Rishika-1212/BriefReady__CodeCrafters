@@ -1,23 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, BadgeCheck, ChevronDown, ClipboardPaste, Download, FileJson, FileText, Send } from 'lucide-react';
+import { ArrowLeft, BadgeCheck, ChevronDown, Download, FileJson, FileText, Send } from 'lucide-react';
 import { api } from '../../lib/api';
-import { briefToJson, briefToMarkdown, buildQuestions, computeScenario, countItems, defaultScenario } from '../../lib/analysis';
+import { briefToJson, briefToMarkdown } from '../../lib/analysis';
 import { useAsync } from '../../lib/hooks';
 import { cn, downloadFile, errorMessage, slugify } from '../../lib/utils';
-import { StatCard } from '../../components/StatCard';
-import { Gauge } from '../../components/ui/Gauge';
 import { Button, Card, EmptyState, ErrorNotice, Pill } from '../../components/ui/primitives';
 import { useToast } from '../../components/ui/Toast';
 import { PublishTicketModal } from '../tickets/PublishTicketModal';
-import type { Brief, Deliverable } from '../../types';
+import type { Deliverable } from '../../types';
 import { DeliverablesPanel } from './DeliverablesPanel';
-import { ItemsPanel } from './ItemsPanel';
-import { QuestionsPanel } from './QuestionsPanel';
-import { ReceiptPane } from './ReceiptPane';
-import { ReplyDrawer } from './ReplyDrawer';
 import { STATUS_PILL } from './BriefHome';
-import { WhatIfPlayground } from './WhatIfPlayground';
 
 export default function AnalysisResult() {
   const { id = '' } = useParams();
@@ -25,11 +18,8 @@ export default function AnalysisResult() {
   const toast = useToast();
   const { data: brief, loading, error, reload, setData } = useAsync(() => api.briefs.get(id), [id]);
 
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [replyOpen, setReplyOpen] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
-  const [enabled, setEnabled] = useState<Record<string, boolean>>({});
   const [title, setTitle] = useState('');
   const [savingTitle, setSavingTitle] = useState(false);
   const [savingDeliverables, setSavingDeliverables] = useState(false);
@@ -55,12 +45,6 @@ export default function AnalysisResult() {
   }, [id]);
 
   useEffect(() => {
-    if (!brief) return;
-    setEnabled(defaultScenario(brief));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [brief?.id, brief?.readiness_score, brief?.items.length]);
-
-  useEffect(() => {
     if (brief) {
       setTitle(brief.title);
       confirmedDeliverablesRef.current = brief.deliverables;
@@ -68,9 +52,6 @@ export default function AnalysisResult() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [brief?.id]);
 
-  const scenario = useMemo(() => (brief ? computeScenario(brief, enabled) : null), [brief, enabled]);
-  const counts = useMemo(() => countItems(brief?.items ?? []), [brief]);
-  const questions = useMemo(() => buildQuestions(brief?.items ?? [], brief), [brief]);
 
   if (loading && !brief) {
     return (
@@ -86,7 +67,7 @@ export default function AnalysisResult() {
       </div>
     );
   }
-  if (error || !brief || !scenario) {
+  if (error || !brief) {
     return (
       <div className="mx-auto max-w-xl px-6 py-16">
         <EmptyState
@@ -105,7 +86,6 @@ export default function AnalysisResult() {
 
   const locked = brief.status === 'completed';
   const pill = STATUS_PILL[brief.status];
-  const tbcCount = counts.unclear + counts.missing;
 
   const commitDeliverables = async (targetId: string, next: Deliverable[]) => {
     if (savingDeliverables) return;
@@ -203,15 +183,11 @@ export default function AnalysisResult() {
           <div className="mt-1 flex flex-wrap items-center gap-2 px-1">
             <Pill tone={pill.tone}>{pill.label}</Pill>
             {brief.is_demo && <Pill tone="neutral">Demo data</Pill>}
-            <span className="text-sm text-muted">Verbatim receipt on the left, analysis on the right.</span>
+            <span className="text-sm text-muted">Review your request and deliverables, then publish a ticket to find freelancers.</span>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="secondary" icon={<ClipboardPaste className="h-4 w-4" />} onClick={() => setReplyOpen(true)} disabled={locked}>
-            Paste Client Reply
-            {tbcCount > 0 && <span className="ml-1 rounded-full bg-[#FBF0DC] px-1.5 text-[11px] text-[#9A5A08]">{tbcCount} TBC</span>}
-          </Button>
           <div className="relative">
             <Button variant="secondary" icon={<Download className="h-4 w-4" />} iconRight={<ChevronDown className="h-3.5 w-3.5" />} onClick={() => setExportOpen((o) => !o)} aria-expanded={exportOpen}>
               Export Brief
@@ -258,35 +234,13 @@ export default function AnalysisResult() {
 
       <div className="mt-7 grid gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
         <div className="lg:sticky lg:top-6 lg:self-start">
-          <ReceiptPane brief={brief} activeId={activeId} />
+          <Card className="p-5">
+            <h2 className="font-sans text-lg font-bold">Your request</h2>
+            <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-ink">{brief.original_text}</p>
+          </Card>
         </div>
 
         <div className="space-y-6">
-          <Card className="p-5">
-            <div className="grid items-center gap-5 sm:grid-cols-[240px_1fr]">
-              <div>
-                <h2 className="mb-1 text-center font-sans text-sm font-bold">Clarification Readiness Score</h2>
-                <Gauge value={scenario.score} />
-                {scenario.changed && (
-                  <p className="mt-1 text-center text-xs text-[#B86A0C]">
-                    Scenario view · baseline {scenario.baselineScore}%
-                  </p>
-                )}
-              </div>
-              <div className="grid gap-2.5">
-                <StatCard status="confirmed" count={counts.confirmed} className="!py-3" />
-                <StatCard status="unclear" count={counts.unclear} className="!py-3" />
-                <StatCard status="missing" count={counts.missing} className="!py-3" />
-              </div>
-            </div>
-          </Card>
-
-          <ItemsPanel items={brief.items} counts={counts} activeId={activeId} onSelect={setActiveId} />
-
-          <WhatIfPlayground brief={brief} enabled={enabled} onChange={setEnabled} scenario={scenario} />
-
-          <QuestionsPanel title={brief.title} questions={questions} onPasteReply={() => setReplyOpen(true)} />
-
           <DeliverablesPanel deliverables={brief.deliverables} onChange={saveDeliverables} locked={locked} />
 
           {brief.change_requests.length > 0 && (
@@ -307,7 +261,6 @@ export default function AnalysisResult() {
         </div>
       </div>
 
-      <ReplyDrawer open={replyOpen} onClose={() => setReplyOpen(false)} brief={brief} onApplied={(b: Brief) => setData(b)} />
       <PublishTicketModal
         open={publishOpen}
         onClose={() => setPublishOpen(false)}

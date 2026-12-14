@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Menu, Sparkles, UserCheck, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { getApiMode, subscribeApiMode } from '../../lib/api';
+import { api, getApiMode, subscribeApiMode } from '../../lib/api';
 import { isDemoDataOn, setDemoDataOn } from '../../lib/mockFallback';
 import { ROLE_HOME, canAccessPath } from '../../lib/roleConfig';
 import { ErrorBoundary } from '../ErrorBoundary';
@@ -33,6 +33,18 @@ function AppShell() {
   const isGuest = Boolean(user?.isGuest || user?.is_anonymous);
 
   useEffect(() => setOpen(false), [location.pathname]);
+
+  // A freelancer finishes their profile before using the app. Guests skip it so the demo opens straight away.
+  useEffect(() => {
+    if (viewRole !== 'freelancer' || isGuest) return;
+    let alive = true;
+    api.profile.get().then((p) => {
+      if (alive && !p.onboarded) navigate('/onboarding', { replace: true });
+    }).catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [viewRole, isGuest, navigate]);
 
   useEffect(() => {
     if (!canAccessPath(viewRole, location.pathname)) {
@@ -68,7 +80,7 @@ function AppShell() {
 
         <div className="hidden items-center gap-2 text-xs text-muted lg:flex">
           <Sparkles className="h-3.5 w-3.5 text-forest" />
-          <span className="font-medium">{mode === 'demo' ? 'Demo mode: data is stored in this browser' : 'Connected to your account'}</span>
+          <span className="font-medium">{mode === 'demo' ? 'Not connected to the backend: accounts and data stay in this browser only' : 'Connected to your account'}</span>
         </div>
 
         <div className="ml-auto flex items-center gap-2.5">

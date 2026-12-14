@@ -5,11 +5,11 @@ import { useAuth } from '../../context/AuthContext';
 import { api } from '../../lib/api';
 import { useAsync } from '../../lib/hooks';
 import { errorMessage, formatDate } from '../../lib/utils';
-import { Button, Card, EmptyState, ErrorNotice, LoadingBlock, Pill, StatusBadge } from '../../components/ui/primitives';
+import { Button, Card, EmptyState, ErrorNotice, LoadingBlock, Pill } from '../../components/ui/primitives';
 import { useToast } from '../../components/ui/Toast';
 import type { Ticket } from '../../types';
 import { ProposalReviewModal } from './ProposalReviewModal';
-import { budgetText, ReadinessBar, TICKET_STATUS } from './TicketCard';
+import { budgetText, TICKET_STATUS } from './TicketCard';
 
 export default function TicketsPage() {
   const { viewRole } = useAuth();
@@ -72,12 +72,6 @@ function ClientTickets() {
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="font-sans text-lg font-bold">{t.title}</h2>
                     <Pill tone={st.tone}>{st.label}</Pill>
-                  </div>
-                  <div className="mt-2 flex flex-wrap items-center gap-2">
-                    <StatusBadge status="confirmed" count={t.counts.confirmed} />
-                    <StatusBadge status="unclear" count={t.counts.unclear} />
-                    <StatusBadge status="missing" count={t.counts.missing} />
-                    <ReadinessBar score={t.readiness_score} />
                   </div>
                 </div>
                 <div className="text-right text-sm">

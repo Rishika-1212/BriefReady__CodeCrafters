@@ -37,14 +37,12 @@ function makeSupabaseUser(id: string, role: string): User {
 }
 
 function RoleProbe() {
-  const { user, loading, viewRole, setViewRole, signOut } = useAuth();
+  const { user, loading, viewRole, signOut } = useAuth();
   if (loading) return <div>loading</div>;
   return (
     <div>
       <span data-testid="user-role">{user?.role ?? 'none'}</span>
       <span data-testid="view-role">{viewRole}</span>
-      <button onClick={() => setViewRole('freelancer')}>Switch Freelancer</button>
-      <button onClick={() => setViewRole('admin')}>Switch Admin</button>
       <button onClick={() => void signOut()}>Sign Out</button>
     </div>
   );
@@ -57,19 +55,16 @@ describe('AuthProvider viewRole & live mode', () => {
     mockState.authCallback = null;
   });
 
-  it('allows role switching in demo mode', async () => {
+  it('keeps a demo user in the role they signed up with (no role switching)', async () => {
+    localStorage.setItem('briefready.localUser', JSON.stringify({ id: 'local-1', email: null, name: 'Fran', role: 'freelancer', isGuest: false, isLocal: true }));
+    localStorage.setItem('briefready.viewRole', 'admin'); // stale value from older builds is ignored
     render(
       <AuthProvider>
         <RoleProbe />
       </AuthProvider>,
     );
-
     expect(await screen.findByTestId('view-role')).toBeTruthy();
-    expect(screen.getByTestId('view-role').textContent).toBe('client');
-
-    fireEvent.click(screen.getByText('Switch Freelancer'));
     expect(screen.getByTestId('view-role').textContent).toBe('freelancer');
-    expect(localStorage.getItem('briefready.viewRole')).toBe('freelancer');
   });
 
   it('ignores stale localStorage role override in live Supabase mode', async () => {
@@ -100,7 +95,7 @@ describe('AuthProvider viewRole & live mode', () => {
     expect(screen.getByTestId('view-role').textContent).toBe('client');
   });
 
-  it('prevents setViewRole from changing effective role in live Supabase mode', async () => {
+  it('uses the account role in live Supabase mode', async () => {
     const liveUser = makeSupabaseUser('u-2', 'freelancer');
 
     mockState.supabase = {
@@ -125,9 +120,7 @@ describe('AuthProvider viewRole & live mode', () => {
       expect(screen.getByTestId('view-role').textContent).toBe('freelancer');
     });
 
-    fireEvent.click(screen.getByText('Switch Admin'));
     expect(screen.getByTestId('view-role').textContent).toBe('freelancer');
-    expect(localStorage.getItem('briefready.viewRole')).toBeNull();
   });
 
   it('does not retain an incorrect role across sign-out or account change', async () => {

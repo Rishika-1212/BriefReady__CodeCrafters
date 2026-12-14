@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Briefcase, CheckCircle2, Info, Mail, UserRound, Zap } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { api } from '../../lib/api';
 import { cn, errorMessage } from '../../lib/utils';
 import { AuthArt, LeafLogo } from '../../components/Illustrations';
 import { Button, Field, Segmented } from '../../components/ui/primitives';
@@ -54,8 +55,15 @@ export default function AuthPage() {
         if (res.needsConfirmation) {
           setNotice('Almost there. Check your inbox and confirm your email, then log in.');
           setMode('login');
-        } else navigate(from, { replace: true });
+        } else navigate(role === 'freelancer' ? '/onboarding' : from, { replace: true });
       } else {
+        // A new email is sent to sign-up instead of failing a log-in.
+        const known = await api.auth.emailExists(email).catch(() => true);
+        if (!known) {
+          setMode('signup');
+          setNotice('We could not find an account for this email, so we moved you to sign up. Add your name and choose a role to create one.');
+          return;
+        }
         await signInWithEmail(email, password);
         navigate(from, { replace: true });
       }

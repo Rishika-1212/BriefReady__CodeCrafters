@@ -19,6 +19,7 @@ const FreelancerSearch = lazy(() => import('./features/search/FreelancerSearch')
 const FreelancerWorkspace = lazy(() => import('./features/freelancers/FreelancerWorkspace'));
 const FindWorkPage = lazy(() => import('./features/freelancers/FindWorkPage'));
 const WorkspacePage = lazy(() => import('./features/freelancers/WorkspacePage'));
+const ProfileWizard = lazy(() => import('./features/profile/ProfileWizard'));
 const ServersPage = lazy(() => import('./features/servers/ServersPage'));
 
 function HomeSwitch() {
@@ -34,6 +35,7 @@ export default function App() {
       <Suspense fallback={<LoadingBlock />}>
         <Routes>
           <Route path="/login" element={<AuthPage />} />
+          <Route path="/onboarding" element={<ProfileWizard />} />
           <Route element={<RequireAuth />}>
             <Route index element={<HomeSwitch />} />
             <Route path="brief/:id" element={<RoleGuard allow={['client']}><AnalysisResult /></RoleGuard>} />

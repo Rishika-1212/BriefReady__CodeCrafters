@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowRight, BarChart3, CheckCircle2, ChevronRight, Clock, FileText, LayoutTemplate, PlayCircle, Sparkles, Zap } from 'lucide-react';
+import { ArrowRight, CheckCircle2, ChevronRight, Clock, FileText, LayoutTemplate, PlayCircle, Sparkles, Wand2, Zap } from 'lucide-react';
 import { api } from '../../lib/api';
-import { countItems } from '../../lib/analysis';
 import { useAsync } from '../../lib/hooks';
+import { improveRequirement } from '../../lib/planner';
+import { useToast } from '../../components/ui/Toast';
 import { cn, errorMessage, formatWhen } from '../../lib/utils';
 import { HeroArt, DemoArt, SprigArt, WaveBackdrop } from '../../components/Illustrations';
-import { StatCard } from '../../components/StatCard';
 import { Button, Card, Pill } from '../../components/ui/primitives';
 import type { BriefStatus } from '../../types';
 import { EXAMPLE_REQUEST } from './examples';
@@ -53,12 +53,14 @@ export default function BriefHome() {
     return () => clearInterval(t);
   }, [busy]);
 
-  const totals = useMemo(() => {
-    const all = (briefs.data ?? []).flatMap((b) => b.items);
-    return countItems(all);
-  }, [briefs.data]);
-
   const recent = (briefs.data ?? []).slice(0, 3);
+
+  const toast = useToast();
+  const improveText = () => {
+    const out = improveRequirement(text);
+    setText(out.text.slice(0, MAX_CHARS));
+    toast.success(out.changes.join('. '));
+  };
 
   const loadExample = () => {
     setText(EXAMPLE_REQUEST);
@@ -130,6 +132,9 @@ export default function BriefHome() {
                   <Button variant="secondary" size="sm" icon={<LayoutTemplate className="h-3.5 w-3.5" />} onClick={() => navigate('/templates')} disabled={busy}>
                     Create from Template
                   </Button>
+                  <Button variant="secondary" size="sm" icon={<Wand2 className="h-3.5 w-3.5" />} onClick={improveText} disabled={busy || text.trim().length < 5}>
+                    Improve my text
+                  </Button>
                   <Button variant="butter" size="sm" icon={<Zap className="h-3.5 w-3.5" />} onClick={loadExample} disabled={busy}>
                     Try Example
                   </Button>
@@ -146,18 +151,6 @@ export default function BriefHome() {
                 </div>
               )}
             </Card>
-
-            <section aria-labelledby="glance">
-              <h2 id="glance" className="mb-3 flex items-center gap-2.5 font-sans text-lg font-bold">
-                <BarChart3 className="h-5 w-5 text-muted" />
-                Your Analysis at a Glance
-              </h2>
-              <div className="grid gap-3 sm:grid-cols-3">
-                <StatCard status="confirmed" count={totals.confirmed} />
-                <StatCard status="unclear" count={totals.unclear} />
-                <StatCard status="missing" count={totals.missing} />
-              </div>
-            </section>
 
             <section aria-labelledby="recent">
               <div className="mb-3 flex items-center justify-between">

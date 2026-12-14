@@ -149,7 +149,7 @@ def rank_candidates(
     scored = []
     for c in candidates:
         s = score_candidate(c, required_skills, now)
-        if c.match_type == "semantic_fallback" and s.relevance < SEMANTIC_FALLBACK_MIN_RELEVANCE:
+        if c.match_type == "semantic_fallback" and c.cosine is not None and s.relevance < SEMANTIC_FALLBACK_MIN_RELEVANCE:
             continue
         scored.append(s)
     return apply_new_talent_slots(scored, limit)
@@ -220,7 +220,9 @@ async def rank_freelancers(
     )
     candidates = list(hard)
     fallback = False
-    if len(hard) < HARD_MATCH_MIN and vector_literal is not None:
+    # Fewer than 3 skill matches: also list the other available freelancers (ranked by embedding when we have one,
+    # otherwise by rating and activity) so a brand-new freelancer is never silently hidden.
+    if len(hard) < HARD_MATCH_MIN:
         fallback = True
         seen = {c.user_id for c in hard}
         semantic = await _fetch_candidates(

@@ -182,10 +182,11 @@ async def _apply_edit(conn: Any, srv: asyncpg.Record, user_id: UUID, body: PlanS
         raise HTTPException(409, "Generate the plan first")
     if plan["status"] in LOCKED:
         raise HTTPException(409, "The plan is with the client or accepted, so it is locked")
-    months = planner.normalize_months([m.model_dump(mode="json") for m in body.months])
+    months = planner.polish_months(planner.normalize_months([m.model_dump(mode="json") for m in body.months]))
     cost = planner.estimate_cost(months, planner.unresolved_count(plan["summary"]))
     final = body.final_cost if body.final_cost is not None else Decimal(cost["total"])
-    plan_note, cost_note = body.plan_note.strip(), body.cost_note.strip()
+    plan_note = planner.polish_text(body.plan_note, sentence=True)
+    cost_note = planner.polish_text(body.cost_note, sentence=True)
     if strict:
         if planner.plan_differs(months, plan["baseline"]) and len(plan_note) < MIN_NOTE_CHARS:
             raise HTTPException(422, f"You changed the plan: explain your approach (at least {MIN_NOTE_CHARS} characters)")

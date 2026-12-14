@@ -2,6 +2,7 @@ import { mock } from './mockFallback';
 import { countItems } from './analysis';
 import { supabase } from './supabase';
 import { assertApiModeAllowed } from './apiModeGuard';
+import { findLocalAccount } from './localAccounts';
 import type {
   Brief,
   BriefItem,
@@ -12,6 +13,8 @@ import type {
   Dispute,
   DisputeResolution,
   FreelancerJob,
+  FreelancerProfile,
+  PublicFreelancerProfile,
   FreelancerResult,
   FreelancerSearchParams,
   ItemStatus,
@@ -621,6 +624,32 @@ export const api = {
     create(serverId: string, input: { rating: number; comment: string }): Promise<Review> {
       if (isMockMode()) return mock.reviews.create(serverId, input);
       return http<Review>('POST', `/api/v1/servers/${serverId}/reviews`, input);
+    },
+  },
+
+  profile: {
+    /** My own marketplace profile. Clients discover freelancers from it. */
+    async get(): Promise<FreelancerProfile> {
+      if (isMockMode()) return mock.profile.get();
+      return http<FreelancerProfile>('GET', '/api/v1/me/freelancer-profile');
+    },
+    async save(input: Partial<FreelancerProfile>): Promise<FreelancerProfile> {
+      if (isMockMode()) return mock.profile.save(input);
+      return http<FreelancerProfile>('PUT', '/api/v1/me/freelancer-profile', input);
+    },
+    /** Any freelancer's full profile, for clients. */
+    async of(id: string): Promise<PublicFreelancerProfile> {
+      if (isMockMode()) return mock.profile.of(id);
+      return http<PublicFreelancerProfile>('GET', `/api/v1/freelancers/${id}/profile`);
+    },
+  },
+
+  auth: {
+    /** True when an account exists for this email. Used to send new people to sign-up instead of a failed log-in. */
+    async emailExists(email: string): Promise<boolean> {
+      if (isMockMode()) return Boolean(findLocalAccount(email));
+      const r = await http<{ exists: boolean }>('GET', `/api/v1/auth/email-exists?email=${encodeURIComponent(email.trim())}`);
+      return r.exists;
     },
   },
 

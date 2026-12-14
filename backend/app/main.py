@@ -14,6 +14,7 @@ from app.core.db import db, install_db_exception_handlers
 from app.modules.brief.router import router as brief_router
 from app.modules.milestones.router import router as milestones_router
 from app.modules.plans.router import router as plans_router
+from app.modules.profiles.router import router as profiles_router
 from app.modules.reviews.router import router as reviews_router
 from app.modules.search.router import router as search_router
 from app.modules.servers.router import router as servers_router
@@ -59,7 +60,7 @@ def create_app() -> FastAPI:
             content={"detail": str(exc), "code": "illegal_transition", "current": exc.current, "target": exc.target},
         )
 
-    for r in (brief_router, tickets_router, search_router, servers_router, milestones_router, reviews_router, plans_router):
+    for r in (brief_router, tickets_router, search_router, servers_router, milestones_router, reviews_router, plans_router, profiles_router):
         app.include_router(r, prefix=s.api_prefix)
 
     @app.get("/health", tags=["health"])

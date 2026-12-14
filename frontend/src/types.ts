@@ -534,3 +534,38 @@ export interface PlanSaveInput {
   plan_note: string;
   cost_note: string;
 }
+
+export interface EducationEntry { institution: string; degree: string; years: string; details: string }
+export interface ExperienceEntry { company: string; role: string; period: string; details: string }
+export interface ActivityEntry { title: string; details: string }
+export interface CertificateEntry { title: string; link: string }
+export interface ProjectLinkEntry { title: string; url: string }
+
+/** A freelancer's resume-style profile. Entered once at sign-up (no file upload) and shown to clients. */
+export interface FreelancerProfile {
+  display_name: string;
+  headline: string;
+  bio: string;
+  skills: string[];
+  min_project_budget: number;
+  availability: 'available' | 'part_time' | 'busy';
+  location: string;
+  portfolio_url?: string | null;
+  github_url?: string | null;
+  categories: string[];
+  phone: string;
+  contact_email: string;
+  education: EducationEntry[];
+  experience: ExperienceEntry[];
+  extracurricular: ActivityEntry[];
+  certificates: CertificateEntry[];
+  project_links: ProjectLinkEntry[];
+  onboarded: boolean;
+  /** Sent on the wizard's last step; the server then marks the profile complete. */
+  complete?: boolean;
+}
+
+export interface PublicFreelancerProfile extends FreelancerProfile {
+  id: string;
+  name: string;
+}

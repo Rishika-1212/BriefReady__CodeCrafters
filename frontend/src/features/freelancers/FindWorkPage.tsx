@@ -19,12 +19,31 @@ export function applicantsText(others: number): string {
   return `${others} other freelancer${others === 1 ? ' has' : 's have'} applied`;
 }
 
-function JobCard({ job, onOpen }: { job: FreelancerJob; onOpen: () => void }) {
+function JobCard({ job, onOpen, onChanged }: { job: FreelancerJob; onOpen: () => void; onChanged: () => void }) {
   const navigate = useNavigate();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const { ticket, proposal } = job;
   const accepted = proposal.status === 'accepted';
+  const awaitingMe = proposal.status === 'accepted_pending_confirmation';
+
+  const respond = async (confirm: boolean) => {
+    setBusy(true);
+    try {
+      if (confirm) {
+        await api.tickets.confirmProposal(proposal.id);
+        toast.success('Confirmed. Your private server is ready.');
+      } else {
+        await api.tickets.declineProposal(proposal.id);
+        toast.success('Proposal declined.');
+      }
+      onChanged();
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const openServer = async () => {
     if (!job.server_id) return;
@@ -45,8 +64,8 @@ function JobCard({ job, onOpen }: { job: FreelancerJob; onOpen: () => void }) {
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="font-sans text-base font-bold">{ticket.title}</h3>
-            <Pill tone={accepted ? 'green' : proposal.status === 'rejected' ? 'coral' : 'amber'}>
-              {accepted ? 'Accepted' : proposal.status === 'rejected' ? 'Not selected' : 'Awaiting client'}
+            <Pill tone={accepted ? 'green' : proposal.status === 'rejected' || proposal.status === 'expired' ? 'coral' : 'amber'}>
+              {accepted ? 'Accepted' : awaitingMe ? 'Client accepted: confirm to start' : proposal.status === 'rejected' ? 'Not selected' : proposal.status === 'expired' ? 'Confirmation expired' : 'Awaiting client'}
             </Pill>
           </div>
           <p className="mt-0.5 text-xs text-muted-soft">{ticket.client_name} · you applied {timeAgo(proposal.created_at)}</p>
@@ -62,6 +81,12 @@ function JobCard({ job, onOpen }: { job: FreelancerJob; onOpen: () => void }) {
         <span className="inline-flex items-center gap-1 text-xs text-muted"><CalendarClock className="h-3.5 w-3.5" /> {formatDate(ticket.deadline)}</span>
         <div className="ml-auto flex flex-wrap gap-2">
           <Button size="sm" variant="secondary" onClick={onOpen}>View proposal</Button>
+          {awaitingMe && (
+            <>
+              <Button size="sm" loading={busy} onClick={() => void respond(true)}>Confirm &amp; start</Button>
+              <Button size="sm" variant="ghost" className="text-bad" disabled={busy} onClick={() => void respond(false)}>Decline</Button>
+            </>
+          )}
           {accepted && job.server_id && (
             <>
               <Button size="sm" variant="soft" icon={<Briefcase className="h-3.5 w-3.5" />} onClick={() => navigate(`/workspace?project=${job.server_id}`)}>Plan in Workspace</Button>
@@ -196,7 +221,7 @@ export default function FindWorkPage() {
               action={<Button variant="secondary" onClick={() => setView('search')}>Search projects</Button>}
             />
           )}
-          {(view === 'applied' ? applied : accepted).map((j) => <JobCard key={j.ticket.id} job={j} onOpen={() => setOpenId(j.ticket.id)} />)}
+          {(view === 'applied' ? applied : accepted).map((j) => <JobCard key={j.ticket.id} job={j} onOpen={() => setOpenId(j.ticket.id)} onChanged={reload} />)}
         </div>
       )}
 

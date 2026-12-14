@@ -3,9 +3,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ChevronRight, FolderOpen, Plus } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useAsync } from '../../lib/hooks';
-import { countItems } from '../../lib/analysis';
 import { formatINR, formatWhen } from '../../lib/utils';
-import { Button, Card, EmptyState, ErrorNotice, LoadingBlock, Pill, Segmented, StatusBadge } from '../../components/ui/primitives';
+import { Button, Card, EmptyState, ErrorNotice, LoadingBlock, Pill, Segmented } from '../../components/ui/primitives';
 import type { Brief, Proposal, Ticket } from '../../types';
 import { STATUS_PILL } from './BriefHome';
 
@@ -138,7 +137,6 @@ export default function ProjectsPage() {
         ) : (
           <div className="grid gap-3 md:grid-cols-2">
             {rows.map((b) => {
-              const c = countItems(b.items);
               const pill = STATUS_PILL[b.status];
               return (
                 <Link key={b.id} to={`/brief/${b.id}`} className="group block">
@@ -151,16 +149,8 @@ export default function ProjectsPage() {
                       </div>
                     </div>
                     <p className="mt-1 text-xs text-muted-soft">{formatWhen(b.created_at)}</p>
-                    <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-[#E6E3D6]">
-                      <div className="h-full rounded-full bg-forest transition-all" style={{ width: `${b.readiness_score}%` }} />
-                    </div>
-                    <div className="mt-3 flex flex-wrap items-center gap-2">
-                      <StatusBadge status="confirmed" count={c.confirmed} />
-                      <StatusBadge status="unclear" count={c.unclear} />
-                      <StatusBadge status="missing" count={c.missing} />
-                      <span className="ml-auto inline-flex items-center gap-1 text-xs font-semibold text-muted">
-                        {b.readiness_score}% ready <ChevronRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-                      </span>
+                    <div className="mt-3 flex items-center justify-end text-xs font-semibold text-muted">
+                      Open <ChevronRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
                     </div>
                   </Card>
                 </Link>

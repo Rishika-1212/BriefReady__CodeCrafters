@@ -1,5 +1,5 @@
 -- =============================================================================
--- 010_freelancer_workflow.sql
+-- 011_freelancer_workflow.sql
 -- Additive only. Adds the #progress channel kind and the project plan table.
 -- Existing rows, functions and policies are untouched.
 -- =============================================================================

@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle } from 'lucide-react';
 import { Modal } from '../../components/ui/overlays';
-import { Button, Field, StatusBadge, TagInput } from '../../components/ui/primitives';
+import { Button, Field, TagInput } from '../../components/ui/primitives';
 import { useToast } from '../../components/ui/Toast';
 import { api } from '../../lib/api';
-import { SKILL_OPTIONS, countItems, suggestTicketDefaults } from '../../lib/analysis';
+import { SKILL_OPTIONS, suggestTicketDefaults } from '../../lib/analysis';
 import { errorMessage } from '../../lib/utils';
 import type { Brief, Ticket } from '../../types';
 
@@ -28,7 +27,6 @@ export function PublishTicketModal({
   const [busy, setBusy] = useState<'draft' | 'publish' | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const counts = countItems(brief.items);
 
   useEffect(() => {
     if (!open) return;
@@ -99,22 +97,7 @@ export function PublishTicketModal({
         )}
         <div className="rounded-xl border border-line bg-white/70 p-4">
           <p className="text-sm font-semibold">{brief.title}</p>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <StatusBadge status="confirmed" count={counts.confirmed} />
-            <StatusBadge status="unclear" count={counts.unclear} />
-            <StatusBadge status="missing" count={counts.missing} />
-            <span className="text-xs font-semibold text-muted">Readiness {brief.readiness_score}%</span>
-          </div>
         </div>
-
-        {brief.readiness_score < 60 && (
-          <div className="flex gap-3 rounded-xl border border-[#F0DDB8] bg-[#FBF0DC] p-3.5 text-sm text-[#7A4A08]">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-            <p>
-              This brief is only {brief.readiness_score}% ready, so bids may be far apart. Consider sending the clarification questions first. You can publish anyway.
-            </p>
-          </div>
-        )}
 
         <Field label="Required skills" error={errors.skills}>
           <TagInput value={skills} onChange={setSkills} suggestions={SKILL_OPTIONS} />

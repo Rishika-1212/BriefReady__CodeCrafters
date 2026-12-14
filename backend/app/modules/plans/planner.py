@@ -330,3 +330,36 @@ def improve_prompt(raw: str, fallback_base: str) -> dict[str, Any]:
     if not changes:
         changes.append("Prompt was already clear. No changes needed")
     return {"text": text, "changes": changes}
+
+
+def polish_text(raw: str, *, sentence: bool = False) -> str:
+    """Light clean-up of anything the freelancer types: spelling, spacing, capitals. Never adds content."""
+    text = re.sub(r"\n{3,}", "\n\n", re.sub(r" *\n *", "\n", re.sub(r"[ \t]+", " ", raw.replace("\r\n", "\n")))).strip()
+    if not text:
+        return text
+
+    def _fix(m: re.Match[str]) -> str:
+        w = m.group(0)
+        hit = _TYPOS.get(w.lower())
+        if not hit:
+            return w
+        return hit[0].upper() + hit[1:] if w[0].isupper() else hit
+
+    text = re.sub(r"\b[A-Za-z]+\b", _fix, text)
+    text = re.sub(r"\bi\b", "I", text)
+    text = re.sub(r"\s+([,.!?;:])", r"\1", text)
+    text = re.sub(r"(^|[.!?]\s+)([a-z])", lambda m: m.group(1) + m.group(2).upper(), text)
+    if sentence and not re.search(r"[.!?:]$", text):
+        text += "."
+    return text
+
+
+def polish_months(months: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    for m in months:
+        m["title"] = polish_text(str(m.get("title", "")))
+        m["focus"] = polish_text(str(m.get("focus", "")))
+        for t in m.get("tasks", []):
+            t["title"] = polish_text(str(t.get("title", "")))
+        for ms in m.get("milestones", []):
+            ms["title"] = polish_text(str(ms.get("title", "")))
+    return months

@@ -123,7 +123,7 @@ describe('Client brief workflow', () => {
 
     render(
       <ToastProvider>
-        <PublishTicketModal open={true} onClose={vi.fn()} brief={makeBrief()} onDone={onDone} />
+        <PublishTicketModal open={true} onClose={vi.fn()} brief={makeBrief({ original_text: 'Landing page with contact form. Budget ₹40,000.' })} onDone={onDone} />
       </ToastProvider>,
     );
 
