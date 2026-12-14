@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Query
 
 from app.core.auth import CurrentUser
+from app.core.rate_limit import rate_limited
 from app.core.types import PositiveMoney
 from app.modules.search import service
 from app.modules.search.schemas import SearchRequest, SearchResponse
@@ -14,11 +15,13 @@ router = APIRouter(prefix="/search", tags=["search"])
 
 
 @router.post("/freelancers", response_model=SearchResponse, summary="Explainable two-stage freelancer ranking")
+@rate_limited("search")
 async def search_freelancers(body: SearchRequest, user: CurrentUser) -> SearchResponse:
     return await service.search_freelancers(body, user.id)
 
 
 @router.get("/freelancers", response_model=SearchResponse, summary="Explainable two-stage freelancer ranking (GET)")
+@rate_limited("search")
 async def search_freelancers_get(
     user: CurrentUser,
     ticket_id: UUID | None = None,

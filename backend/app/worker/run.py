@@ -25,6 +25,7 @@ from app.worker.jobs import Reschedule
 from app.worker.jobs.auto_accept import auto_accept_milestones
 from app.worker.jobs.embeddings import compute_freelancer_embedding, compute_ticket_embedding
 from app.worker.jobs.scope_check import scope_check
+from app.modules.uploads.service import sweep_orphan_uploads
 
 logger = logging.getLogger("worker")
 Handler = Callable[[dict[str, Any]], Awaitable[None]]
@@ -101,6 +102,7 @@ async def worker_loop(stop: asyncio.Event) -> None:
     running: set[asyncio.Task[None]] = set()
     last_recovery = 0.0
     last_auto_accept = 0.0
+    last_upload_sweep = 0.0
     loop = asyncio.get_running_loop()
     while not stop.is_set():
         now_t = loop.time()
@@ -116,6 +118,12 @@ async def worker_loop(stop: asyncio.Event) -> None:
                 await auto_accept_milestones()
             except Exception:  # noqa: BLE001
                 logger.exception("auto-accept milestone sweep failed")
+        if now_t - last_upload_sweep >= s.upload_orphan_sweep_interval_s:
+            last_upload_sweep = now_t
+            try:
+                await sweep_orphan_uploads()
+            except Exception:  # noqa: BLE001
+                logger.exception("orphan upload sweep failed")
         free = s.worker_concurrency - len(running)
         if free <= 0:
             await asyncio.wait(running, return_when=asyncio.FIRST_COMPLETED)

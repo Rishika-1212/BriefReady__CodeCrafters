@@ -1,5 +1,6 @@
 import { Link, useParams } from 'react-router-dom';
 import { Mail, UserRound } from 'lucide-react';
+import { DeleteUserControl } from './DeleteUserControl';
 import { api } from '../../lib/api';
 import { useAsync } from '../../lib/hooks';
 import { Card, EmptyState, ErrorNotice, LoadingBlock, Pill } from '../../components/ui/primitives';
@@ -45,6 +46,7 @@ export default function AdminClientDetailsPage() {
                 <div><dt className="inline font-semibold">Account ID: </dt><dd className="inline break-all font-mono">{c.id}</dd></div>
               </dl>
             </div>
+            <DeleteUserControl userId={c.id} name={c.name} role="client" backTo="/admin/clients" />
           </Card>
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">

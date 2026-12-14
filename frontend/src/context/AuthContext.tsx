@@ -47,6 +47,16 @@ function readStored<T>(key: string): T | null {
 }
 
 /** Browser-stored roles are user-editable: never let them yield 'admin'. */
+/** Supabase Auth enforces its own per-IP rate limits on sign-in/sign-up/recovery; explain them instead of echoing raw text. */
+export class AuthRateLimitError extends Error {}
+
+function authFailure(error: { message: string; status?: number; code?: string }): Error {
+  if (error.status === 429 || error.code === 'over_request_rate_limit' || error.code === 'over_email_send_rate_limit') {
+    return new AuthRateLimitError('Too many attempts from this network. Please wait a few minutes before trying again.');
+  }
+  return new Error(error.message);
+}
+
 function nonAdminRole(value: unknown): Role {
   return value === 'freelancer' ? 'freelancer' : 'client';
 }
@@ -195,7 +205,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
       const { error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) throw new Error(error.message);
+      if (error) throw authFailure(error);
     },
     [resetView],
   );
@@ -205,7 +215,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       resetView();
       if (!supabase) throw new Error('Admin login needs Supabase. Add your Supabase keys to .env.');
       const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) throw new Error(error.message);
+      if (error) throw authFailure(error);
       const profileRole = await fetchProfileRole(data.user.id);
       if (profileRole !== 'admin') {
         await supabase.auth.signOut();
@@ -226,7 +236,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return { needsConfirmation: false };
       }
       const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { display_name: name, role } } });
-      if (error) throw new Error(error.message);
+      if (error) throw authFailure(error);
       return { needsConfirmation: !data.session };
     },
     [resetView],
@@ -237,7 +247,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!supabase) throw new Error('Google sign-in needs Supabase. Add your keys to .env, or continue as a guest.');
     localStorage.setItem(PENDING_ROLE_KEY, role);
     const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin } });
-    if (error) throw new Error(error.message);
+    if (error) throw authFailure(error);
   }, []);
 
   const continueAsGuest = useCallback(

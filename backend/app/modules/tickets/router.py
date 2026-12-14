@@ -6,6 +6,8 @@ from uuid import UUID
 from fastapi import APIRouter, Query, Response, status
 
 from app.core.auth import AdminUser, CurrentUser, VerifiedUser
+from app.core.idempotency import Idempotent
+from app.core.rate_limit import rate_limited
 from app.core.types import NonNegativeMoney
 from app.modules.tickets import service
 from app.modules.tickets.schemas import (
@@ -16,11 +18,15 @@ from app.modules.tickets.schemas import (
 )
 
 router = APIRouter(tags=["tickets"])
+TicketCreateGuard = Idempotent("ticket_create")
+ProposalSubmitGuard = Idempotent("proposal_submit")
+DisputeGuard = Idempotent("dispute")
 
 
 @router.post("/tickets", response_model=TicketOut, status_code=status.HTTP_201_CREATED, summary="Create a ticket from a verified brief")
-async def create_ticket(body: TicketCreate, user: CurrentUser) -> TicketOut:
-    return await service.create_ticket(user, body)
+@rate_limited("ticket_create")
+async def create_ticket(body: TicketCreate, user: CurrentUser, guard: TicketCreateGuard) -> TicketOut:
+    return await guard.run(lambda: service.create_ticket(user, body), TicketOut)
 
 
 @router.get("/tickets", response_model=TicketListResponse, summary="Browse open tickets (or mine=true for own tickets)")
@@ -59,6 +65,7 @@ async def get_ticket(ticket_id: UUID, user: CurrentUser) -> TicketOut:
 
 
 @router.get("/tickets/{ticket_id}/matches", response_model=TicketMatchesResponse, summary="Ticket + top ranked freelancers (owner only)")
+@rate_limited("matches")
 async def ticket_matches(ticket_id: UUID, user: CurrentUser, limit: Annotated[int, Query(ge=1, le=50)] = 10) -> TicketMatchesResponse:
     return await service.get_matches(ticket_id, user.id, limit)
 
@@ -81,14 +88,16 @@ async def transition_ticket(ticket_id: UUID, body: TicketTransitionRequest, user
 
 @router.post("/tickets/{ticket_id}/proposals/draft", response_model=ProposalDraftResponse,
              summary="AI Proposal Copilot: quotes only Confirmed items and lists TBC items as assumptions")
+@rate_limited("ai_proposal")
 async def draft_proposal(ticket_id: UUID, user: VerifiedUser) -> ProposalDraftResponse:
     return await service.draft_proposal(ticket_id, user.id)
 
 
 @router.post("/tickets/{ticket_id}/proposals", response_model=ProposalOut, status_code=status.HTTP_201_CREATED,
              summary="Verified freelancer submits a proposal (max 10/day, 1 per ticket)")
-async def submit_proposal(ticket_id: UUID, body: ProposalCreate, user: VerifiedUser) -> ProposalOut:
-    return await service.submit_proposal(ticket_id, user.id, body)
+@rate_limited("proposal_submit")
+async def submit_proposal(ticket_id: UUID, body: ProposalCreate, user: VerifiedUser, guard: ProposalSubmitGuard) -> ProposalOut:
+    return await guard.run(lambda: service.submit_proposal(ticket_id, user.id, body), ProposalOut)
 
 
 @router.get("/tickets/{ticket_id}/proposals", response_model=list[ProposalOut], summary="Owner: all proposals. Freelancer: own proposal")
@@ -110,8 +119,9 @@ async def withdraw_proposal(proposal_id: UUID, user: CurrentUser) -> WithdrawPro
 
 @router.post("/tickets/{ticket_id}/dispute", response_model=DisputeOut, status_code=status.HTTP_201_CREATED,
              summary="Raise a dispute on an active/delivered ticket")
-async def raise_dispute(ticket_id: UUID, body: DisputeCreateRequest, user: CurrentUser) -> DisputeOut:
-    return await service.raise_dispute(ticket_id, user.id, body)
+@rate_limited("dispute")
+async def raise_dispute(ticket_id: UUID, body: DisputeCreateRequest, user: CurrentUser, guard: DisputeGuard) -> DisputeOut:
+    return await guard.run(lambda: service.raise_dispute(ticket_id, user.id, body), DisputeOut)
 
 
 @router.get("/admin/disputes", response_model=list[DisputeOut], summary="Admin: list disputes")

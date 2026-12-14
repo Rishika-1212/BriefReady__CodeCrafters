@@ -1,4 +1,4 @@
-"""Admin platform directory (read-only).
+"""Admin platform directory (read-only) plus permanent account deletion.
 
 Sources of truth (no new tables):
 * `profiles.role`                   who is a client / freelancer (guests excluded from listings)
@@ -318,3 +318,56 @@ async def get_freelancer(freelancer_id: UUID) -> FreelancerDetail:
         clients=[Collaborator.model_validate(dict(r)) for r in clients],
         past_projects=[PastProject.model_validate(dict(r)) for r in past],
     )
+
+
+# ----------------------------------------------------------------------------------------
+# Account deletion
+# ----------------------------------------------------------------------------------------
+async def delete_user(admin_id: UUID, user_id: UUID) -> dict[str, Any]:
+    """Permanently delete a client/freelancer account and the data that cannot outlive it.
+
+    * Refused for yourself and for other admins, and while the user has in-flight work (an active/disputed project or
+      a ticket that is assigned / in progress / delivered / disputed), so a counterparty is never left mid-project.
+    * Everything runs in ONE transaction: if any step fails nothing is deleted.
+    * `servers`/`tickets` reference profiles with ON DELETE RESTRICT, so the user's finished projects and tickets are
+      removed first (their channels, messages, milestones, reviews, proposals and disputes cascade). Nullable audit
+      columns (`created_by`, `assigned_freelancer_id`, `resolved_by`) are cleared; disputes the user raised are removed.
+    * The final `delete from auth.users` cascades to profiles, freelancer data, proposals, memberships and reviews.
+    Uploaded files of deleted projects become unreferenced; the worker's orphan sweep removes them.
+    """
+    if user_id == admin_id:
+        raise HTTPException(400, "You can't delete your own account")
+    async with db.transaction() as conn:
+        row = await conn.fetchrow(
+            """select p.role, u.email from public.profiles p join auth.users u on u.id = p.id
+                where p.id = $1 for update of p""",
+            user_id,
+        )
+        if row is None:
+            raise HTTPException(404, "User not found")
+        if row["role"] == "admin":
+            raise HTTPException(403, "Administrator accounts can't be deleted here")
+        busy = await conn.fetchval(
+            """select exists (select 1 from public.servers s
+                               where (s.owner_id = $1 or s.freelancer_id = $1) and s.status in ('active', 'disputed'))
+                   or exists (select 1 from public.tickets t
+                               where (t.owner_id = $1 or t.assigned_freelancer_id = $1)
+                                 and t.status in ('assigned', 'in_progress', 'delivered', 'disputed'))""",
+            user_id,
+        )
+        if busy:
+            raise HTTPException(
+                409,
+                "This user has an active or disputed project. Resolve or cancel it first, then delete the account.",
+            )
+        removed_tickets = int(await conn.fetchval("select count(*) from public.tickets where owner_id = $1", user_id) or 0)
+        await conn.execute("delete from public.disputes where raised_by = $1", user_id)
+        for table, column in (
+            ("tickets", "assigned_freelancer_id"), ("disputes", "resolved_by"), ("change_requests", "created_by"),
+            ("brief_versions", "created_by"), ("channels", "created_by"), ("milestones", "created_by"),
+        ):
+            await conn.execute(f"update public.{table} set {column} = null where {column} = $1", user_id)
+        await conn.execute("delete from public.servers where owner_id = $1 or freelancer_id = $1", user_id)
+        await conn.execute("delete from public.tickets where owner_id = $1", user_id)
+        await conn.execute("delete from auth.users where id = $1", user_id)
+    return {"id": user_id, "role": row["role"], "email": row["email"], "tickets_removed": removed_tickets}

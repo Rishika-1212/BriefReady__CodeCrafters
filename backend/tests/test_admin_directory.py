@@ -150,3 +150,52 @@ def test_directory_sql_never_selects_auth_secrets():
     src = inspect.getsource(svc).lower()
     for secret in ("encrypted_password", "confirmation_token", "recovery_token", "raw_app_meta_data", "u.*", "select *"):
         assert secret not in src
+
+
+# ------------------------------------------------------------------------------------------- account deletion
+DELETE_PATH = f"/api/v1/admin/users/{CLIENT_ID}"
+
+
+def test_delete_user_requires_token(client):
+    assert client.delete(DELETE_PATH).status_code == 401
+
+
+@pytest.mark.parametrize("role", ["client", "freelancer", None])
+def test_delete_user_forbidden_for_non_admins(client, monkeypatch, role):
+    import app.modules.admin.service as svc
+
+    called = []
+
+    async def fake_delete(admin_id, user_id):
+        called.append(user_id)
+
+    monkeypatch.setattr(svc, "delete_user", fake_delete)
+    _stub_role(monkeypatch, role)
+    assert client.delete(DELETE_PATH, headers=_auth()).status_code == 403
+    assert called == []
+
+
+def test_admin_delete_user_returns_204_and_passes_ids(client, monkeypatch):
+    import app.modules.admin.service as svc
+
+    called = []
+
+    async def fake_delete(admin_id, user_id):
+        called.append((admin_id, user_id))
+
+    monkeypatch.setattr(svc, "delete_user", fake_delete)
+    _stub_role(monkeypatch, "admin")
+    r = client.delete(DELETE_PATH, headers=_auth())
+    assert r.status_code == 204 and r.content == b""
+    assert called == [(UUID(SUB), UUID(CLIENT_ID))]
+
+
+@pytest.mark.asyncio
+async def test_delete_user_refuses_self_before_touching_the_database():
+    from fastapi import HTTPException
+
+    import app.modules.admin.service as svc
+
+    with pytest.raises(HTTPException) as exc:
+        await svc.delete_user(UUID(CLIENT_ID), UUID(CLIENT_ID))
+    assert exc.value.status_code == 400

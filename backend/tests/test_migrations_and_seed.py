@@ -37,6 +37,9 @@ EXPECTED_MIGRATIONS = [
     "006_rls_policies.sql",
     "007_rpc_transactions.sql",
     "008_storage_and_rls_hardening.sql",
+    "009_create_freelancer_profiles_on_signup.sql",
+    "010_storage_hardening.sql",
+    "011_restrict_direct_writes.sql",
 ]
 
 EXPECTED_TABLES = [
@@ -70,7 +73,7 @@ def _all_sql() -> str:
 
 
 class TestMigrationFiles:
-    def test_all_seven_migrations_present(self):
+    def test_all_migrations_present(self):
         actual = sorted(p.name for p in MIGRATIONS.glob("*.sql"))
         assert actual == EXPECTED_MIGRATIONS
 
@@ -242,3 +245,50 @@ class TestLiveRls:
             await tr2.rollback()
         finally:
             await conn.close()
+
+
+def _strip_sql_comments(sql: str) -> str:
+    return "\n".join(line.split("--", 1)[0] for line in sql.splitlines())
+
+
+class TestStorageAndWriteMigrations:
+    """010 = Storage hardening only; 011 = direct INSERT revokes only (kept separate, applied later)."""
+
+    def test_010_is_storage_only(self):
+        sql = _strip_sql_comments((MIGRATIONS / "010_storage_hardening.sql").read_text(encoding="utf-8")).lower()
+        assert "file_size_limit = 26214400" in sql
+        assert "drop policy if exists deliverables_insert_server_members on storage.objects" in sql
+        assert "create unique index if not exists messages_file_path_key" in sql
+        assert "revoke" not in sql and "grant" not in sql
+        # reading stays authorised: the select policy is neither dropped nor recreated here
+        assert "deliverables_select_server_members" not in sql
+
+    def test_011_only_revokes_insert_on_the_five_tables(self):
+        sql = _strip_sql_comments((MIGRATIONS / "011_restrict_direct_writes.sql").read_text(encoding="utf-8")).lower()
+        statements = [" ".join(st.split()) for st in sql.split(";") if st.strip()]
+        assert sorted(statements) == sorted(
+            f"revoke insert on public.{t} from anon, authenticated"
+            for t in ("messages", "tickets", "proposals", "milestones", "reviews")
+        )
+
+    def test_no_statement_is_duplicated_between_010_and_011(self):
+        def stmts(name: str) -> set[str]:
+            sql = _strip_sql_comments((MIGRATIONS / name).read_text(encoding="utf-8")).lower()
+            return {" ".join(st.split()) for st in sql.split(";") if st.strip()}
+
+        assert not stmts("010_storage_hardening.sql") & stmts("011_restrict_direct_writes.sql")
+
+    def test_bucket_mime_allow_list_matches_backend_default(self):
+        from app.core.config import Settings
+
+        sql = (MIGRATIONS / "010_storage_hardening.sql").read_text(encoding="utf-8")
+        block = re.search(r"allowed_mime_types\s*=\s*array\[(.*?)\]", sql, re.S).group(1)
+        in_sql = set(re.findall(r"'([^']+)'", block))
+        backend = Settings(_env_file=None).upload_allowed_mime_set
+        assert in_sql == set(backend)
+        assert backend == {
+            "application/pdf",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "text/plain", "image/png", "image/jpeg", "image/webp",
+            "application/zip", "application/x-zip-compressed",
+        }

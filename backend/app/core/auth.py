@@ -8,7 +8,7 @@ from typing import Annotated, Any
 from uuid import UUID
 
 import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import PyJWKClient
 from pydantic import BaseModel, Field
@@ -72,7 +72,9 @@ def _claim_email_verified(claims: dict[str, Any]) -> bool | None:
     return None
 
 
-async def current_user(creds: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]) -> AuthUser:
+async def current_user(
+    request: Request, creds: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]
+) -> AuthUser:
     unauthorized = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Invalid or missing access token",
@@ -81,7 +83,14 @@ async def current_user(creds: Annotated[HTTPAuthorizationCredentials | None, Dep
     if creds is None or creds.scheme.lower() != "bearer":
         raise unauthorized
     try:
-        claims = await decode_access_token(creds.credentials)
+        # Reuse the verification already done by the rate limiter for this request (same token), if any.
+        cached = getattr(request.state, "auth_claims", None)
+        if cached is not None and cached[0] == creds.credentials:
+            if cached[1] is None:
+                raise jwt.InvalidTokenError("token rejected earlier in this request")
+            claims = cached[1]
+        else:
+            claims = await decode_access_token(creds.credentials)
         is_anon = bool(claims.get("is_anonymous", False))
         verified = _claim_email_verified(claims)
         return AuthUser(

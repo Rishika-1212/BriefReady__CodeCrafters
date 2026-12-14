@@ -29,6 +29,7 @@ const priya = { id: PRIYA, name: 'Priya Nair', email: 'priya@example.com', avata
 const rohan = { id: ROHAN, name: 'Rohan Waghmare', email: 'rohan@example.com', avatar_url: null, created_at: now };
 const mocks = vi.hoisted(() => ({
   clients: vi.fn(), client: vi.fn(), freelancers: vi.fn(), freelancer: vi.fn(), disputes: vi.fn(async () => []),
+  deleteUser: vi.fn(),
 }));
 
 vi.mock('../src/lib/api', async (importOriginal) => {
@@ -172,6 +173,27 @@ describe('Admin platform directory', () => {
     expect(screen.getByText('No portfolio link')).toBeTruthy(); // unsafe URL is not rendered as a link
     expect(screen.getByRole('link', { name: /GitHub/ }).getAttribute('rel')).toContain('noopener');
     expect(screen.getByRole('link', { name: 'View client Priya Nair' })).toBeTruthy();
+  });
+
+  it('admin can delete a user after confirming, and a server refusal is shown without leaving the page', async () => {
+    mocks.deleteUser.mockReset();
+    mocks.deleteUser.mockRejectedValueOnce(new Error('This user has an active or disputed project.')).mockResolvedValueOnce(undefined);
+    mount(`/admin/clients/${PRIYA}`);
+    await screen.findByRole('heading', { name: 'Priya Nair' }, T);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(mocks.deleteUser).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }));
+    await screen.findByText('This user has an active or disputed project.', undefined, T);
+    expect(screen.getByRole('heading', { name: 'Priya Nair' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }));
+    await screen.findByText('1 registered client', undefined, T);
+    expect(mocks.deleteUser).toHaveBeenCalledTimes(2);
+    expect(mocks.deleteUser).toHaveBeenLastCalledWith(PRIYA);
   });
 
   it('unknown ids show a not-found state', async () => {

@@ -1,5 +1,6 @@
 import { Link, useParams } from 'react-router-dom';
 import { ExternalLink, Mail, UserRound } from 'lucide-react';
+import { DeleteUserControl } from './DeleteUserControl';
 import { api } from '../../lib/api';
 import { useAsync } from '../../lib/hooks';
 import { Card, EmptyState, ErrorNotice, LoadingBlock, Pill } from '../../components/ui/primitives';
@@ -50,6 +51,7 @@ export default function AdminFreelancerDetailsPage() {
                 <p className="mt-1 text-sm text-ink">{f.headline ?? <span className="text-muted">No headline yet</span>}</p>
                 <p className="mt-1 flex items-center gap-1.5 text-sm text-muted"><Mail className="h-4 w-4" /> {f.email ?? 'No email on file'}</p>
               </div>
+              <DeleteUserControl userId={f.id} name={f.name} role="freelancer" backTo="/admin/freelancers" />
             </div>
             {!f.has_freelancer_profile && (
               <p className="mt-4 rounded-xl border border-[#F0DDB8] bg-[#FBF0DC] px-3.5 py-2.5 text-[13px] text-[#7A4A08]">

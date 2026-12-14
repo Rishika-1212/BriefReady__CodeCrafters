@@ -17,7 +17,7 @@ briefReady_CodeCrafters/
 │   └── app/worker/             # Job runner: scope guard, embedding queue, 7-day auto-accept sweep
 ├── frontend/                   # React + TypeScript + Vite SPA (botanical #F7F5EE & #234634 theme)
 │   └── src/features/           # brief, tickets, search, servers, chat, milestones, reviews, admin
-├── supabase/                   # Unified PostgreSQL + pgvector migrations (001–007) & seed.sql
+├── supabase/                   # Unified PostgreSQL + pgvector migrations (001–011) & seed.sql
 ├── scripts/                    # Synthetic dataset generator (`generate_mock_data.py`)
 └── start_dev.ps1               # Windows local stack launcher (API + worker + Vite)
 ```
@@ -60,14 +60,14 @@ Copy `.env.example` files and fill in your credentials:
 
 ### 4. Supabase Migrations & Synthetic Seed Data
 
-Apply all numbered migrations (`001` through `009`) in order, then generate/load the synthetic dataset (**200** freelancers, **600** past projects/briefs, **40** clients, **815** tickets, and **768**-d embeddings):
+Apply the numbered migrations `001` through `009` in order, then generate/load the synthetic dataset (**200** freelancers, **600** past projects/briefs, **40** clients, **815** tickets, and **768**-d embeddings):
 
 ```powershell
 # Regenerate supabase/seed.sql cleanly (optional — already checked in)
 .\.venv\Scripts\python.exe scripts/generate_mock_data.py
 
 # Apply schema + RLS + RPCs + seed to your Supabase/Postgres database
-foreach ($f in Get-ChildItem supabase\migrations\*.sql | Sort-Object Name) {
+foreach ($f in Get-ChildItem supabase\migrations\*.sql | Where-Object { $_.Name -lt '010' } | Sort-Object Name) {
   psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f $f.FullName
 }
 psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f supabase\seed.sql
@@ -92,6 +92,51 @@ The demo password is weak: never use it on a shared or production project.
 
 Manual alternative: Supabase Dashboard → Authentication → Add user (auto-confirm), then
 `update public.profiles set role = 'admin' where id = '<user uuid>';`
+
+### 4c. Rate Limiting, Duplicate Protection & Uploads
+
+One limiter (`backend/app/core/rate_limit.py`) guards every `/api/v1` route. Logged-in callers are keyed by their
+verified Supabase user id, anonymous callers by IP. Each request is checked against the global limit and the endpoint's
+policy in one atomic Redis script. Over the limit, the API answers **HTTP 429** with a readable `detail` and a
+`Retry-After` header. Counters expire on their own.
+
+| Area | Default (per user) | Env var |
+|---|---|---|
+| Any API call | 120 / min (30 / min per IP when unauthenticated) | `RATE_LIMIT_GLOBAL_USER`, `RATE_LIMIT_GLOBAL_IP` |
+| AI brief analysis + replies | 5 / 10 min, 20 / hour | `RATE_LIMIT_AI_BRIEF` |
+| AI proposal drafts | 10 / 10 min, 40 / hour | `RATE_LIMIT_AI_PROPOSAL` |
+| File uploads | 5 / min, 30 / hour | `RATE_LIMIT_UPLOAD` |
+| Chat messages | 10 / 10 s, 60 / min | `RATE_LIMIT_CHAT` |
+| Freelancer search | 10 / min, 100 / hour | `RATE_LIMIT_SEARCH` |
+| Ticket matches | 20 / min, 200 / hour | `RATE_LIMIT_MATCHES` |
+| Ticket creation · proposals | 5 / min, 30 / hour each | `RATE_LIMIT_TICKET_CREATE`, `RATE_LIMIT_PROPOSAL_SUBMIT` |
+| Milestone actions · reviews · disputes | 20 / min · 5 / min · 3 / 10 min | `RATE_LIMIT_MILESTONE`, `RATE_LIMIT_REVIEW`, `RATE_LIMIT_DISPUTE` |
+
+* **Multiple instances:** set `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` in `backend/.env` (server only).
+  Without them each process keeps its own in-memory counters, and staging/production log a warning.
+  Behind a proxy, run uvicorn with `--proxy-headers --forwarded-allow-ips=<proxy ip>` so per-IP limits see the real client.
+* **Duplicate submissions:** creating tickets, proposals, milestones, reviews and disputes is idempotent.
+  An `Idempotency-Key` header replays the first response for 24 h. Without the header, an identical request within
+  10 s (a double-click) replays the original response instead of creating a second record.
+* **Uploads:** the browser asks `POST /api/v1/servers/{id}/uploads` for a single-use signed upload URL. The API checks
+  project membership, the 25 MB limit, the MIME allow-list, the upload rate limit and the per-project quota (1 GB).
+  The file then goes straight to Supabase Storage. When the file message is posted, the API re-checks the stored
+  object's real size and type. A message that fails to post deletes its upload, and the worker sweeps uploads that
+  were never attached after 24 h.
+* **Migration `010_storage_hardening.sql` (Storage only):**
+  * sets the `deliverables` bucket's own 25 MB limit and MIME allow-list (PDF, DOCX, TXT, PNG, JPG/JPEG, WEBP, ZIP);
+  * drops the old direct browser upload policy `deliverables_insert_server_members` (read and delete policies are kept);
+  * adds a unique index so one stored file can be attached to only one chat message.
+  * **Apply it only after the updated backend and frontend are deployed and uploads work through the API.** An older
+    frontend that uploads directly to Storage stops working once it is applied.
+* **Migration `011_restrict_direct_writes.sql` (kept separate, not applied automatically):** revokes direct PostgREST
+  `INSERT` for `anon`/`authenticated` on messages, tickets, proposals, milestones and reviews, so the API's limits cannot be
+  bypassed. SELECT, UPDATE, DELETE, RLS policies and Realtime are unchanged. Apply it manually, after 010, once posting
+  a chat message, creating a ticket, submitting a proposal, creating a milestone and creating a review have all been
+  tested through the app.
+* **Login / password recovery** go straight to Supabase Auth, which enforces its own per-IP limits. Review them in
+  Dashboard → Authentication → Rate Limits, and consider enabling CAPTCHA (Authentication → Attack Protection). The
+  login form also backs off after three failed attempts and explains Supabase's 429s.
 
 ### 5. Run the Full Development Stack
 

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Briefcase, CheckCircle2, Info, LogIn, Mail, ShieldCheck, UserRound, Zap } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
+import { AuthRateLimitError, useAuth } from '../../context/AuthContext';
 import { cn, errorMessage } from '../../lib/utils';
 import { AuthArt, LeafLogo } from '../../components/Illustrations';
 import { Button, Field, Segmented } from '../../components/ui/primitives';
@@ -38,6 +38,9 @@ export default function AuthPage() {
   const [busy, setBusy] = useState<'email' | 'google' | 'guest' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Client-side backoff after repeated failed logins (UX only; Supabase Auth enforces the real per-IP limits).
+  const [failedLogins, setFailedLogins] = useState(0);
+  const [lockedUntil, setLockedUntil] = useState(0);
 
   const isAdminLogin = role === 'admin';
 
@@ -58,6 +61,11 @@ export default function AuthPage() {
     if (!isAdminLogin && mode === 'signup' && name.trim().length < 2) return setError('Tell us your name.');
     if (!/^\S+@\S+\.\S+$/.test(email)) return setError('Enter a valid email address.');
     if (password.length < 6) return setError('Use a password of at least 6 characters.');
+    const isLogin = isAdminLogin || mode === 'login';
+    const waitSecs = Math.ceil((lockedUntil - Date.now()) / 1000);
+    if (isLogin && waitSecs > 0) {
+      return setError(`Too many failed attempts. Please wait ${waitSecs} seconds before trying again.`);
+    }
     setBusy('email');
     try {
       if (isAdminLogin) {
@@ -73,8 +81,17 @@ export default function AuthPage() {
         await signInWithEmail(email, password);
         navigate(from, { replace: true });
       }
+      setFailedLogins(0);
     } catch (err) {
       setError(errorMessage(err));
+      if (isLogin) {
+        const failures = failedLogins + 1;
+        setFailedLogins(failures);
+        // 3rd failure -> 15 s, then doubling up to 5 minutes; Supabase's own 429 -> at least 60 s.
+        let lockSecs = failures >= 3 ? Math.min(300, 15 * 2 ** (failures - 3)) : 0;
+        if (err instanceof AuthRateLimitError) lockSecs = Math.max(lockSecs, 60);
+        if (lockSecs > 0) setLockedUntil(Date.now() + lockSecs * 1000);
+      }
     } finally {
       setBusy(null);
     }

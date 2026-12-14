@@ -63,11 +63,33 @@ export function subscribeApiMode(listener: () => void): () => void {
 export class ApiError extends Error {
   status: number;
   detail: string;
-  constructor(status: number, detail: string) {
+  /** Seconds until a rate-limited (429) request may be retried, from the `Retry-After` header. */
+  retryAfter: number | null;
+  constructor(status: number, detail: string, retryAfter: number | null = null) {
     super(detail);
     this.status = status;
     this.detail = detail;
+    this.retryAfter = retryAfter;
   }
+}
+
+/** `Retry-After` is either delay-seconds or an HTTP date. */
+export function parseRetryAfter(value: string | null): number | null {
+  if (!value) return null;
+  const secs = Number(value);
+  if (Number.isFinite(secs)) return Math.max(0, Math.ceil(secs));
+  const at = Date.parse(value);
+  return Number.isNaN(at) ? null : Math.max(0, Math.ceil((at - Date.now()) / 1000));
+}
+
+/** A one-time, server-authorized upload slot in Supabase Storage (see backend uploads module). */
+export interface UploadTicket {
+  bucket: string;
+  path: string;
+  token: string;
+  signed_url: string;
+  expires_in: number;
+  max_bytes: number;
 }
 
 /** Raised by the admin directory in demo mode, where there are no real accounts to list. */
@@ -120,7 +142,11 @@ async function http<T>(method: string, path: string, body?: unknown): Promise<T>
     } catch {
       /* ignore non-JSON errors */
     }
-    throw new ApiError(res.status, detail);
+    const retryAfter = res.status === 429 ? parseRetryAfter(res.headers.get('Retry-After')) : null;
+    if (res.status === 429 && detail.startsWith('Request failed')) {
+      detail = retryAfter ? `Too many requests. Please try again in ${retryAfter} seconds.` : 'Too many requests. Please slow down.';
+    }
+    throw new ApiError(res.status, detail, retryAfter);
   }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
@@ -476,6 +502,11 @@ export const api = {
       if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
       return http<AdminFreelancerDetail>('GET', `/api/v1/admin/freelancers/${encodeURIComponent(freelancerId)}`);
     },
+    /** Permanently deletes a client or freelancer account (live API only; the server refuses admins, yourself and users with active projects). */
+    deleteUser(userId: string): Promise<void> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<void>('DELETE', `/api/v1/admin/users/${encodeURIComponent(userId)}`);
+    },
   },
 
   search: {
@@ -606,6 +637,16 @@ export const api = {
     create(serverId: string, input: { rating: number; comment: string }): Promise<Review> {
       if (isMockMode()) return mock.reviews.create(serverId, input);
       return http<Review>('POST', `/api/v1/servers/${serverId}/reviews`, input);
+    },
+  },
+
+  /** Live mode only: the API checks membership, size, type, rate limit and quota before Storage accepts bytes. */
+  uploads: {
+    authorize(serverId: string, file: { filename: string; size: number; content_type: string }): Promise<UploadTicket> {
+      return http<UploadTicket>('POST', `/api/v1/servers/${serverId}/uploads`, file);
+    },
+    discard(serverId: string, path: string): Promise<void> {
+      return http<void>('DELETE', `/api/v1/servers/${serverId}/uploads?path=${encodeURIComponent(path)}`);
     },
   },
 };
