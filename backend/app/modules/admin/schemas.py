@@ -8,6 +8,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from app.modules.warnings.schemas import AdminWarningOut
+
 T = TypeVar("T")
 
 
@@ -127,6 +129,7 @@ class ClientDetail(PersonBase):
     freelancers: list[Collaborator]
     disputes: list[DisputeRef]
     reports: list[UserReportRef] = Field(default_factory=list)
+    warnings: list[AdminWarningOut] = Field(default_factory=list)
 
 
 # ----------------------------------------------------------------------------- freelancers
@@ -218,3 +221,4 @@ class FreelancerDetail(PersonBase):
     past_projects: list[PastProject]
     disputes: list[DisputeRef] = Field(default_factory=list)
     reports: list[UserReportRef] = Field(default_factory=list)
+    warnings: list[AdminWarningOut] = Field(default_factory=list)

@@ -22,6 +22,7 @@ from uuid import UUID
 from fastapi import HTTPException
 
 from app.core.db import db
+from app.modules.warnings.service import list_for_user as list_user_warnings
 from app.modules.admin.schemas import (
     ClientDetail, ClientStats, ClientSummary, ClientTicket, Collaborator, DisputeRef, FreelancerDetail,
     FreelancerProject, FreelancerProposal, FreelancerStats, FreelancerSummary, Page, PastProject, UserReportRef,
@@ -270,6 +271,7 @@ async def get_client(client_id: UUID) -> ClientDetail:
         freelancers=[Collaborator.model_validate(dict(r)) for r in freelancers],
         disputes=[DisputeRef.model_validate(dict(r)) for r in disputes],
         reports=[UserReportRef.model_validate(dict(r)) for r in reports],
+        warnings=await list_user_warnings(client_id),
     )
 
 
@@ -411,6 +413,7 @@ async def get_freelancer(freelancer_id: UUID) -> FreelancerDetail:
         past_projects=[PastProject.model_validate(dict(r)) for r in past],
         disputes=[DisputeRef.model_validate(dict(r)) for r in disputes],
         reports=[UserReportRef.model_validate(dict(r)) for r in reports],
+        warnings=await list_user_warnings(freelancer_id),
     )
 
 

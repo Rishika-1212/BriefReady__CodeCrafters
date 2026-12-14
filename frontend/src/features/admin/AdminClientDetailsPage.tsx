@@ -6,7 +6,7 @@ import { useAsync } from '../../lib/hooks';
 import { Card, EmptyState, ErrorNotice, LoadingBlock, Pill } from '../../components/ui/primitives';
 import {
   BackLink, DisputeHistory, LiveOnlyNotice, MiniStat, NoneYet, PersonAvatar, PersonCardLink, ProjectCell, ProjectDisputeNote,
-  Section, StatTile, StatusPill, UserReports, disputeHint, fmtDate, fmtMoney, isNotFound, useIsLiveApi,
+  Section, StatTile, StatusPill, UserReports, WarningHistory, disputeHint, fmtDate, fmtMoney, isNotFound, useIsLiveApi,
 } from './directoryUi';
 
 export default function AdminClientDetailsPage() {
@@ -136,6 +136,14 @@ export default function AdminClientDetailsPage() {
               <NoneYet text="No disputes on this client’s projects." />
             ) : (
               <DisputeHistory disputes={c.disputes} />
+            )}
+          </Section>
+
+          <Section title="Warnings issued" count={(c.warnings ?? []).length}>
+            {(c.warnings ?? []).length === 0 ? (
+              <NoneYet text="No warnings have been issued to this client." />
+            ) : (
+              <WarningHistory warnings={c.warnings ?? []} />
             )}
           </Section>
 

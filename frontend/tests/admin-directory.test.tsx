@@ -105,7 +105,7 @@ describe('Admin platform directory', () => {
     mount('/admin/disputes');
     await screen.findByRole('heading', { name: /Dispute Resolution/ }, T);
     const nav = screen.getAllByRole('navigation', { name: 'Primary' })[0];
-    expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Dispute Queue', 'Clients', 'Freelancers', 'Settings']);
+    expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Dispute Queue', 'Clients', 'Freelancers', 'Warning History', 'Settings']);
 
     fireEvent.click(within(nav).getByRole('link', { name: 'Clients' }));
     await screen.findByRole('heading', { name: 'Clients' }, T);

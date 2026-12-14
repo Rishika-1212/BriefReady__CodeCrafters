@@ -437,6 +437,50 @@ export interface Dispute {
   created_at: string;
 }
 
+/* ───────── Admin warnings (POST /api/v1/admin/warnings, GET /api/v1/warnings/mine) ───────── */
+
+/** What the recipient sees: no internal note, no issuing admin, no reporter. */
+export interface UserWarning {
+  id: string;
+  title: string;
+  message: string;
+  is_read: boolean;
+  created_at: string;
+  read_at: string | null;
+  reference: string | null;
+  ticket_id: string | null;
+  ticket_title: string | null;
+}
+
+export interface AdminWarning {
+  id: string;
+  user_id: string;
+  user_name: string | null;
+  user_role: string | null;
+  report_id: string | null;
+  dispute_id: string | null;
+  source_kind: 'general' | 'project' | null;
+  ticket_id: string | null;
+  ticket_title: string | null;
+  issued_by: string | null;
+  issued_by_name: string | null;
+  title: string;
+  message: string;
+  admin_note: string | null;
+  is_read: boolean;
+  created_at: string;
+  read_at: string | null;
+}
+
+export interface WarningInput {
+  report_id?: string;
+  dispute_id?: string;
+  user_id: string;
+  title: string;
+  message: string;
+  admin_note?: string;
+}
+
 /* ───────── Report Dispute (POST /api/v1/reports) ───────── */
 
 export interface ReportPerson {
@@ -587,6 +631,7 @@ export interface AdminDisputeStats {
 
 export interface AdminClientDetail extends AdminPerson {
   reports?: AdminUserReport[];
+  warnings?: AdminWarning[];
   stats: AdminDisputeStats & {
     tickets_total: number;
     tickets_posted: number;
@@ -641,6 +686,7 @@ export interface AdminFreelancerProposal {
 }
 
 export interface AdminFreelancerDetail extends AdminPerson {
+  warnings?: AdminWarning[];
   disputes?: AdminDisputeRef[];
   reports?: AdminUserReport[];
   has_freelancer_profile: boolean;

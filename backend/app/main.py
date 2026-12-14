@@ -16,6 +16,7 @@ from app.modules.admin.router import router as admin_router
 from app.modules.brief.router import router as brief_router
 from app.modules.milestones.router import router as milestones_router
 from app.modules.reports.router import router as reports_router
+from app.modules.warnings.router import router as warnings_router
 from app.modules.reviews.router import router as reviews_router
 from app.modules.search.router import router as search_router
 from app.modules.servers.router import router as servers_router
@@ -66,7 +67,7 @@ def create_app() -> FastAPI:
         )
 
     # Every API route passes through the central rate limiter (global per-user / per-IP + any `@rate_limited` policy).
-    routers = (brief_router, tickets_router, search_router, servers_router, milestones_router, reviews_router, admin_router, uploads_router, reports_router)
+    routers = (brief_router, tickets_router, search_router, servers_router, milestones_router, reviews_router, admin_router, uploads_router, reports_router, warnings_router)
     for r in routers:
         app.include_router(r, prefix=s.api_prefix, dependencies=[Depends(enforce_rate_limit)])
 

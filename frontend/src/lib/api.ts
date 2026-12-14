@@ -17,6 +17,9 @@ import type {
   Dispute,
   DisputeResolution,
   MyReport,
+  AdminWarning,
+  UserWarning,
+  WarningInput,
   ReportInput,
   ReportPerson,
   ReportProject,
@@ -129,10 +132,10 @@ async function authHeaders(): Promise<Record<string, string>> {
   return headers;
 }
 
-async function http<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function http<T>(method: string, path: string, body?: unknown, extraHeaders?: Record<string, string>): Promise<T> {
   const res = await fetch(`${API_BASE_URL}${path}`, {
     method,
-    headers: await authHeaders(),
+    headers: { ...(await authHeaders()), ...extraHeaders },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   if (!res.ok) {
@@ -494,6 +497,15 @@ export const api = {
       if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
       return http<Dispute>('PATCH', `/api/v1/admin/reports/${encodeURIComponent(reportId)}`, update);
     },
+    /** Issue an official warning to the reported user. `idempotencyKey` makes retries / double clicks create one record. */
+    issueWarning(input: WarningInput, idempotencyKey: string): Promise<AdminWarning> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<AdminWarning>('POST', '/api/v1/admin/warnings', input, { 'Idempotency-Key': idempotencyKey });
+    },
+    warnings(userId?: string): Promise<AdminWarning[]> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<AdminWarning[]>('GET', `/api/v1/admin/warnings${userId ? `?user_id=${encodeURIComponent(userId)}` : ''}`);
+    },
     // Platform directory: live data only. Demo mode has no real accounts, so nothing is invented.
     clients(params: AdminListParams = {}): Promise<AdminPage<AdminClientSummary>> {
       if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
@@ -519,6 +531,17 @@ export const api = {
   },
 
   /** Report Dispute (client <-> freelancer, or to the admin team). Live API only: demo mode has no real users. */
+  warnings: {
+    /** Warnings sent to the signed-in user by the admin team, newest first. */
+    mine(): Promise<UserWarning[]> {
+      if (isMockMode()) return Promise.resolve([]);
+      return http<UserWarning[]>('GET', '/api/v1/warnings/mine');
+    },
+    markRead(id: string): Promise<UserWarning> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<UserWarning>('PATCH', `/api/v1/warnings/${encodeURIComponent(id)}/read`);
+    },
+  },
   reports: {
     people(q: string): Promise<ReportPerson[]> {
       if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());

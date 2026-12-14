@@ -41,6 +41,7 @@ EXPECTED_MIGRATIONS = [
     "010_storage_hardening.sql",
     "011_restrict_direct_writes.sql",
     "012_general_disputes.sql",
+    "013_user_warnings.sql",
 ]
 
 EXPECTED_TABLES = [

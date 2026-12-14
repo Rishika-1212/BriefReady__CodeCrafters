@@ -6,7 +6,7 @@ import { useAsync } from '../../lib/hooks';
 import { Card, EmptyState, ErrorNotice, LoadingBlock, Pill } from '../../components/ui/primitives';
 import {
   BackLink, DisputeHistory, LiveOnlyNotice, MiniStat, NoneYet, PersonAvatar, PersonCardLink, ProjectCell, ProjectDisputeNote,
-  Section, StatTile, StatusPill, UserReports, disputeHint, fmtDate, fmtMoney, isNotFound, ratingLabel, useIsLiveApi,
+  Section, StatTile, StatusPill, UserReports, WarningHistory, disputeHint, fmtDate, fmtMoney, isNotFound, ratingLabel, useIsLiveApi,
 } from './directoryUi';
 
 const AVAILABILITY: Record<string, string> = { available: 'Available', part_time: 'Part-time', busy: 'Busy' };
@@ -128,6 +128,14 @@ export default function AdminFreelancerDetailsPage() {
               <NoneYet text="No disputes on this freelancer’s projects." />
             ) : (
               <DisputeHistory disputes={f.disputes ?? []} />
+            )}
+          </Section>
+
+          <Section title="Warnings issued" count={(f.warnings ?? []).length}>
+            {(f.warnings ?? []).length === 0 ? (
+              <NoneYet text="No warnings have been issued to this freelancer." />
+            ) : (
+              <WarningHistory warnings={f.warnings ?? []} />
             )}
           </Section>
 

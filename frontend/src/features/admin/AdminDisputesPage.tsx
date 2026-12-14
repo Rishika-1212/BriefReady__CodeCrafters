@@ -7,6 +7,7 @@ import { formatDate } from '../../lib/utils';
 import { Modal } from '../../components/ui/overlays';
 import { Button, Card, EmptyState, ErrorNotice, Field, LoadingBlock, Pill } from '../../components/ui/primitives';
 import { useToast } from '../../components/ui/Toast';
+import { IssueWarningModal, canIssueWarning } from './IssueWarningModal';
 import type { Dispute, DisputeResolution, ReportStatus } from '../../types';
 
 const RESOLUTION_LABELS: Record<DisputeResolution, string> = {
@@ -40,6 +41,7 @@ export default function AdminDisputesPage() {
   );
   const [selected, setSelected] = useState<Dispute | null>(null);
   const [review, setReview] = useState<Dispute | null>(null);
+  const [warnTarget, setWarnTarget] = useState<Dispute | null>(null);
   const [reviewNotes, setReviewNotes] = useState('');
   const [resolution, setResolution] = useState<DisputeResolution>('resume');
   const [note, setNote] = useState('');
@@ -49,7 +51,7 @@ export default function AdminDisputesPage() {
     return (
       <div className="mx-auto max-w-3xl p-6">
         <EmptyState
-          icon={<ShieldAlert className="h-8 w-8 text-amber" />}
+          icon={<ShieldAlert className="h-8 w-8 text-warn" />}
           title="Admin access required"
           body="Only platform administrators can review and resolve project disputes."
         />
@@ -175,22 +177,31 @@ export default function AdminDisputesPage() {
                     </p>
                   )}
                 </div>
-                {general ? (
-                  <Button size="sm" variant={finished ? 'secondary' : 'primary'} onClick={() => openReview(d)}>
-                    {finished ? 'View' : 'Review'}
-                  </Button>
-                ) : (
-                  d.status === 'open' && (
-                    <Button size="sm" onClick={() => setSelected(d)}>
-                      Resolve
+                <div className="flex flex-col items-stretch gap-2">
+                  {general ? (
+                    <Button size="sm" variant={finished ? 'secondary' : 'primary'} onClick={() => openReview(d)}>
+                      {finished ? 'View' : 'Review'}
                     </Button>
-                  )
-                )}
+                  ) : (
+                    d.status === 'open' && (
+                      <Button size="sm" onClick={() => setSelected(d)}>
+                        Resolve
+                      </Button>
+                    )
+                  )}
+                  {canIssueWarning(d) && (
+                    <Button size="sm" variant="secondary" icon={<ShieldAlert className="h-3.5 w-3.5" />} onClick={() => setWarnTarget(d)}>
+                      Issue Warning
+                    </Button>
+                  )}
+                </div>
               </div>
             </Card>
           );
         })}
       </div>
+
+      <IssueWarningModal dispute={warnTarget} onClose={() => setWarnTarget(null)} />
 
       <Modal
         open={Boolean(review)}
@@ -201,6 +212,9 @@ export default function AdminDisputesPage() {
           review && (
             <div className="flex flex-wrap justify-end gap-2">
               <Button variant="ghost" onClick={() => setReview(null)}>Close</Button>
+              {canIssueWarning(review) && (
+                <Button variant="secondary" icon={<ShieldAlert className="h-3.5 w-3.5" />} onClick={() => { setWarnTarget(review); setReview(null); }}>Issue Warning</Button>
+              )}
               <Button variant="secondary" loading={saving} onClick={() => void saveReview()}>Save notes</Button>
               {review.status === 'open' && (
                 <Button variant="secondary" loading={saving} onClick={() => void saveReview('under_review')}>Mark under review</Button>

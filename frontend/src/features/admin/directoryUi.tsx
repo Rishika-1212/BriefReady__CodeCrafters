@@ -5,7 +5,7 @@ import { Avatar, Button, Card, EmptyState, Pill } from '../../components/ui/prim
 import { getApiMode, subscribeApiMode } from '../../lib/api';
 import { useDebounced } from '../../lib/hooks';
 import { formatINR } from '../../lib/utils';
-import type { AdminDisputeRef, AdminProjectDispute, AdminUserReport } from '../../types';
+import type { AdminDisputeRef, AdminProjectDispute, AdminUserReport, AdminWarning } from '../../types';
 
 /* Shared building blocks for the admin Clients / Freelancers directory pages. */
 
@@ -244,6 +244,32 @@ export function DisputeHistory({ disputes }: { disputes: AdminDisputeRef[] }) {
         </Card>
       ))}
       <Link to="/admin/disputes" className="inline-block text-sm font-semibold text-forest hover:underline">Open the dispute queue</Link>
+    </div>
+  );
+}
+
+/** Warnings issued to a user (or, with `showRecipient`, to anyone), newest first. */
+export function WarningHistory({ warnings, showRecipient = false }: { warnings: AdminWarning[]; showRecipient?: boolean }) {
+  return (
+    <div className="space-y-2">
+      {warnings.map((w) => (
+        <Card key={w.id} className="p-4">
+          <div className="flex flex-wrap items-center gap-2">
+            {w.is_read ? <Pill tone="green">Read</Pill> : <Pill tone="amber">Unread</Pill>}
+            <span className="font-medium text-ink">{w.title}</span>
+            <span className="text-xs text-muted-soft">· {fmtDate(w.created_at)}</span>
+          </div>
+          <p className="mt-1 text-xs text-muted">
+            {showRecipient && <>To <strong className="text-ink">{w.user_name ?? 'Unknown'}</strong>{w.user_role ? ` (${w.user_role})` : ''} · </>}
+            Issued by {w.issued_by_name ?? 'an admin'}
+            {w.source_kind ? ` · ${w.source_kind === 'general' ? 'Report' : 'Dispute'} #${(w.report_id ?? w.dispute_id ?? '').slice(0, 8)}` : ''}
+            {w.ticket_title ? ` · Project: ${w.ticket_title}` : ''}
+            {w.is_read && w.read_at ? ` · Read ${fmtDate(w.read_at)}` : ''}
+          </p>
+          <p className="mt-2 whitespace-pre-line text-sm text-muted">{w.message}</p>
+          {w.admin_note && <p className="mt-2 rounded-lg bg-sand px-3 py-2 text-xs text-muted"><strong>Internal note:</strong> {w.admin_note}</p>}
+        </Card>
+      ))}
     </div>
   );
 }

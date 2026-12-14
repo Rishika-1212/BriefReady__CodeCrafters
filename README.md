@@ -17,7 +17,7 @@ briefReady_CodeCrafters/
 │   └── app/worker/             # Job runner: scope guard, embedding queue, 7-day auto-accept sweep
 ├── frontend/                   # React + TypeScript + Vite SPA (botanical #F7F5EE & #234634 theme)
 │   └── src/features/           # brief, tickets, search, servers, chat, milestones, reviews, admin
-├── supabase/                   # Unified PostgreSQL + pgvector migrations (001–012) & seed.sql
+├── supabase/                   # Unified PostgreSQL + pgvector migrations (001–013) & seed.sql
 ├── scripts/                    # Synthetic dataset generator (`generate_mock_data.py`)
 └── start_dev.ps1               # Windows local stack launcher (API + worker + Vite)
 ```
@@ -156,6 +156,19 @@ own projects involving that person, and describe the issue (20–2000 characters
   reports get **Review**: `PATCH /api/v1/admin/reports/{id}` sets `under_review`, `resolved` or `dismissed` and stores
   internal notes (never shown to the reporter).
 * Apply `012` after `011`. Demo mode has no real accounts, so the page explains it needs the live backend.
+
+### 4e. Issue Warning (admin)
+
+* From the Dispute Queue an admin can **Issue Warning** to the *reported* user of a report or project dispute (never the
+  reporter; not offered for reports to the admin team). The modal offers editable neutral templates, an internal note that
+  the user never sees, and a confirmation step. The recipient is re-derived and checked on the server; the sender is the
+  authenticated admin. A warning never suspends an account or changes a project or dispute status.
+* **Storage:** migration `013_user_warnings.sql` adds `public.user_warnings` (RLS on, no client grants; a trigger makes issued
+  warnings permanent: only unread -> read can change). Apply `013` after `012`.
+* **API:** `POST/GET /api/v1/admin/warnings`, `GET /api/v1/admin/warnings/{id}` (admin); `GET /api/v1/warnings/mine`,
+  `PATCH /api/v1/warnings/{id}/read` (recipient only). Double clicks / retries are de-duplicated (idempotency key).
+* **Delivery:** clients and freelancers get a **Warnings** sidebar item with an unread badge (refreshed on navigation, focus
+  and every minute) and an inbox page. Admins see **Warning History** and a *Warnings issued* section on each profile.
 
 ### 5. Run the Full Development Stack
 
