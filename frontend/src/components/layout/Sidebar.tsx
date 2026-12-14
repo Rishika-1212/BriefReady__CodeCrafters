@@ -8,6 +8,7 @@ import {
   LayoutTemplate,
   LogOut,
   MessagesSquare,
+  Flag,
   Plus,
   Settings,
   Ticket,
@@ -36,6 +37,7 @@ const NAV_BY_ROLE: Record<Role, NavItem[]> = {
     { to: '/tickets', label: 'My Tickets', icon: Ticket },
     { to: '/search', label: 'Find Freelancers', icon: Users },
     { to: '/servers', label: 'Project Servers', icon: MessagesSquare },
+    { to: '/report-dispute', label: 'Report Dispute', icon: Flag },
     { to: '/templates', label: 'Templates', icon: LayoutTemplate },
     { to: '/settings', label: 'Settings', icon: Settings },
   ],
@@ -43,6 +45,7 @@ const NAV_BY_ROLE: Record<Role, NavItem[]> = {
     { to: '/', label: 'Workspace', icon: Briefcase, end: true },
     { to: '/tickets', label: 'Open Briefs & Jobs', icon: Ticket },
     { to: '/servers', label: 'Active Servers', icon: MessagesSquare },
+    { to: '/report-dispute', label: 'Report Dispute', icon: Flag },
     { to: '/settings', label: 'Settings', icon: Settings },
   ],
   admin: [

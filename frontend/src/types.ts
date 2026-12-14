@@ -409,17 +409,68 @@ export interface Review {
 
 export type DisputeResolution = 'resume' | 'complete' | 'cancel';
 
+export type ReportStatus = 'open' | 'under_review' | 'resolved' | 'dismissed';
+
+/** A row of the admin dispute queue: a project dispute (default) or a general report (`kind: 'general'`). */
 export interface Dispute {
   id: string;
-  ticket_id: string;
+  /** Absent on older/demo data, which are always project disputes. */
+  kind?: 'project' | 'general';
+  /** Null for a general report that isn't about a project. */
+  ticket_id: string | null;
+  ticket_title?: string | null;
   server_id: string | null;
-  raised_by: string;
+  raised_by: string | null;
   reason: string;
-  status: 'open' | 'resolved';
+  status: ReportStatus;
+  reporter_name?: string | null;
+  reporter_role?: string | null;
+  reported_target?: 'user' | 'admin' | null;
+  reported_user_id?: string | null;
+  reported_name?: string | null;
+  reported_role?: string | null;
+  admin_notes?: string | null;
   resolution: DisputeResolution | null;
   resolution_note: string | null;
   resolved_by: string | null;
   resolved_at: string | null;
+  created_at: string;
+}
+
+/* ───────── Report Dispute (POST /api/v1/reports) ───────── */
+
+export interface ReportPerson {
+  id: string;
+  name: string;
+  role: 'client' | 'freelancer';
+  email_hint: string | null;
+}
+
+export interface ReportProject {
+  id: string;
+  title: string;
+  status: string;
+  counterpart_id: string | null;
+  counterpart_name: string | null;
+}
+
+export interface ReportInput {
+  target_type: 'user' | 'admin';
+  reported_user_id: string | null;
+  ticket_id: string | null;
+  reason: string;
+}
+
+export interface MyReport {
+  id: string;
+  reported_target: 'user' | 'admin';
+  reported_user_id: string | null;
+  reported_name: string | null;
+  reported_role: string | null;
+  ticket_id: string | null;
+  ticket_title: string | null;
+  reason: string;
+  status: ReportStatus;
   created_at: string;
 }
 
@@ -463,7 +514,7 @@ export interface AdminCollaborator {
   last_project_at: string;
 }
 
-export interface AdminClientTicket {
+export interface AdminClientTicket extends AdminProjectDispute {
   id: string;
   title: string;
   status: string;
@@ -478,6 +529,7 @@ export interface AdminClientTicket {
   server_status: string | null;
   freelancer_id: string | null;
   freelancer_name: string | null;
+  client_name?: string | null;
 }
 
 export interface AdminDisputeRef {
@@ -488,10 +540,54 @@ export interface AdminDisputeRef {
   resolution: DisputeResolution | null;
   reason: string;
   created_at: string;
+  resolved_at?: string | null;
+  raised_by?: string | null;
+  raised_by_name?: string | null;
+  raised_by_role?: string | null;
+  other_party_name?: string | null;
+  /** Whether the viewed user raised the dispute or it was raised against them. */
+  direction?: 'raised_by_user' | 'against_user';
+}
+
+/** Dispute summary attached to a project row of a user's profile (all optional: older API responses omit them). */
+export interface AdminProjectDispute {
+  is_disputed?: boolean;
+  dispute_id?: string | null;
+  dispute_status?: 'open' | 'resolved' | null;
+  dispute_reason?: string | null;
+  dispute_resolution?: DisputeResolution | null;
+  dispute_raised_at?: string | null;
+  disputes_total?: number;
+}
+
+/** A general report (not a project dispute) the user submitted or received. */
+export interface AdminUserReport {
+  id: string;
+  direction: 'received' | 'submitted';
+  category: string;
+  status: 'open' | 'under_review' | 'resolved' | 'dismissed';
+  reason: string;
+  created_at: string;
+  reporter_name: string | null;
+  reporter_role: string | null;
+  reported_name: string | null;
+  reported_role: string | null;
+  ticket_id: string | null;
+  ticket_title: string | null;
+}
+
+export interface AdminDisputeStats {
+  /** Distinct projects with any dispute (open or resolved) or currently disputed. */
+  projects_disputed: number;
+  disputes_open?: number;
+  disputes_resolved?: number;
+  reports_received?: number;
+  reports_submitted?: number;
 }
 
 export interface AdminClientDetail extends AdminPerson {
-  stats: {
+  reports?: AdminUserReport[];
+  stats: AdminDisputeStats & {
     tickets_total: number;
     tickets_posted: number;
     tickets_draft: number;
@@ -500,7 +596,6 @@ export interface AdminClientDetail extends AdminPerson {
     projects_total: number;
     projects_active: number;
     projects_completed: number;
-    projects_disputed: number;
     disputes_count: number;
   };
   tickets: AdminClientTicket[];
@@ -518,7 +613,9 @@ export interface AdminFreelancerSummary extends AdminPerson {
   review_count: number;
 }
 
-export interface AdminFreelancerProject {
+export interface AdminFreelancerProject extends AdminProjectDispute {
+  freelancer_id?: string | null;
+  freelancer_name?: string | null;
   server_id: string;
   ticket_id: string;
   title: string;
@@ -544,6 +641,8 @@ export interface AdminFreelancerProposal {
 }
 
 export interface AdminFreelancerDetail extends AdminPerson {
+  disputes?: AdminDisputeRef[];
+  reports?: AdminUserReport[];
   has_freelancer_profile: boolean;
   headline: string | null;
   bio: string | null;
@@ -555,7 +654,7 @@ export interface AdminFreelancerDetail extends AdminPerson {
   min_project_budget: number | string | null;
   max_project_budget: number | string | null;
   last_active_at: string | null;
-  stats: {
+  stats: AdminDisputeStats & {
     proposals_total: number;
     proposals_pending: number;
     proposals_accepted: number;
@@ -564,7 +663,6 @@ export interface AdminFreelancerDetail extends AdminPerson {
     projects_total: number;
     projects_active: number;
     projects_completed: number;
-    projects_disputed: number;
     rating: number | null;
     review_count: number;
   };

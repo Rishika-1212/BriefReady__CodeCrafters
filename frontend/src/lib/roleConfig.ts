@@ -23,7 +23,7 @@ export function canAccessPath(role: Role, pathname: string): boolean {
   if (ADMIN_ONLY_PREFIXES.some((p) => matchesPrefix(pathname, p))) {
     return role === 'admin';
   }
-  if (matchesPrefix(pathname, '/tickets') || matchesPrefix(pathname, '/servers')) {
+  if (matchesPrefix(pathname, '/tickets') || matchesPrefix(pathname, '/servers') || matchesPrefix(pathname, '/report-dispute')) {
     return role === 'client' || role === 'freelancer';
   }
   return true;

@@ -22,6 +22,7 @@ const TicketsPage = lazy(() => import('./features/tickets/TicketsPage'));
 const FreelancerSearch = lazy(() => import('./features/search/FreelancerSearch'));
 const FreelancerWorkspace = lazy(() => import('./features/freelancers/FreelancerWorkspace'));
 const ServersPage = lazy(() => import('./features/servers/ServersPage'));
+const ReportDisputePage = lazy(() => import('./features/disputes/ReportDisputePage'));
 
 function HomeSwitch() {
   const { viewRole } = useAuth();
@@ -46,6 +47,7 @@ export default function App() {
             <Route path="servers" element={<RoleGuard allow={['client', 'freelancer']}><ServersPage /></RoleGuard>} />
             <Route path="servers/:serverId" element={<RoleGuard allow={['client', 'freelancer']}><ServersPage /></RoleGuard>} />
             <Route path="servers/:serverId/:channelId" element={<RoleGuard allow={['client', 'freelancer']}><ServersPage /></RoleGuard>} />
+            <Route path="report-dispute" element={<RoleGuard allow={['client', 'freelancer']}><ReportDisputePage /></RoleGuard>} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="admin/disputes" element={<RoleGuard allow={['admin']}><AdminDisputesPage /></RoleGuard>} />
             <Route path="admin/clients" element={<RoleGuard allow={['admin']}><AdminClientsPage /></RoleGuard>} />

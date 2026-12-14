@@ -8,6 +8,7 @@ from fastapi import APIRouter, Query, Response, status
 from app.core.auth import AdminUser, CurrentUser, VerifiedUser
 from app.core.idempotency import Idempotent
 from app.core.rate_limit import rate_limited
+from app.modules.reports.schemas import AdminDisputeItem
 from app.core.types import NonNegativeMoney
 from app.modules.tickets import service
 from app.modules.tickets.schemas import (
@@ -124,8 +125,9 @@ async def raise_dispute(ticket_id: UUID, body: DisputeCreateRequest, user: Curre
     return await guard.run(lambda: service.raise_dispute(ticket_id, user.id, body), DisputeOut)
 
 
-@router.get("/admin/disputes", response_model=list[DisputeOut], summary="Admin: list disputes")
-async def list_disputes(admin: AdminUser, status_: Annotated[str | None, Query(alias="status")] = None) -> list[DisputeOut]:
+@router.get("/admin/disputes", response_model=list[AdminDisputeItem],
+            summary="Admin: dispute queue (project disputes + general reports; status=open|resolved)")
+async def list_disputes(admin: AdminUser, status_: Annotated[str | None, Query(alias="status")] = None) -> list[AdminDisputeItem]:
     return await service.list_disputes(status_)
 
 

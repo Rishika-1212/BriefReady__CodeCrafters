@@ -40,6 +40,7 @@ EXPECTED_MIGRATIONS = [
     "009_create_freelancer_profiles_on_signup.sql",
     "010_storage_hardening.sql",
     "011_restrict_direct_writes.sql",
+    "012_general_disputes.sql",
 ]
 
 EXPECTED_TABLES = [

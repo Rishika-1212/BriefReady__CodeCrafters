@@ -5,8 +5,8 @@ import { api } from '../../lib/api';
 import { useAsync } from '../../lib/hooks';
 import { Card, EmptyState, ErrorNotice, LoadingBlock, Pill } from '../../components/ui/primitives';
 import {
-  BackLink, LiveOnlyNotice, MiniStat, NoneYet, PersonAvatar, PersonCardLink, Section, StatTile, StatusPill, fmtDate,
-  fmtMoney, isNotFound, ratingLabel, useIsLiveApi,
+  BackLink, DisputeHistory, LiveOnlyNotice, MiniStat, NoneYet, PersonAvatar, PersonCardLink, ProjectCell, ProjectDisputeNote,
+  Section, StatTile, StatusPill, UserReports, disputeHint, fmtDate, fmtMoney, isNotFound, ratingLabel, useIsLiveApi,
 } from './directoryUi';
 
 const AVAILABILITY: Record<string, string> = { available: 'Available', part_time: 'Part-time', busy: 'Busy' };
@@ -83,7 +83,7 @@ export default function AdminFreelancerDetailsPage() {
             <StatTile label="Pending bids" value={f.stats.proposals_pending} />
             <StatTile label="Active projects" value={f.stats.projects_active} />
             <StatTile label="Completed" value={f.stats.projects_completed} tone="sage" />
-            <StatTile label="Disputed" value={f.stats.projects_disputed} tone={f.stats.projects_disputed > 0 ? 'blush' : 'default'} />
+            <StatTile label="Disputed" value={f.stats.projects_disputed} hint={disputeHint(f.stats)} tone={(f.stats.disputes_open ?? f.stats.projects_disputed) > 0 ? 'blush' : 'default'} />
             <StatTile label="Rating" value={ratingLabel(f.stats.rating, f.stats.review_count)} />
           </div>
 
@@ -106,8 +106,11 @@ export default function AdminFreelancerDetailsPage() {
                   <tbody className="divide-y divide-line">
                     {f.projects.map((p) => (
                       <tr key={p.server_id} className="align-top">
-                        <td className="max-w-[280px] px-4 py-3 font-medium text-ink">{p.title}</td>
-                        <td className="px-4 py-3"><StatusPill status={p.server_status} /></td>
+                        <td className="max-w-[280px] px-4 py-3"><ProjectCell id={p.ticket_id} title={p.title} client={p.client_name} freelancer={p.freelancer_name ?? f.name} /></td>
+                        <td className="px-4 py-3">
+                          <StatusPill status={p.server_status} />
+                          <ProjectDisputeNote p={p} />
+                        </td>
                         <td className="px-4 py-3"><Link to={`/admin/clients/${p.client_id}`} className="font-medium text-forest hover:underline">{p.client_name}</Link></td>
                         <td className="px-4 py-3 text-muted">{fmtMoney(p.agreed_price)}</td>
                         <td className="whitespace-nowrap px-4 py-3 text-muted">{fmtDate(p.created_at)}</td>
@@ -117,6 +120,22 @@ export default function AdminFreelancerDetailsPage() {
                   </tbody>
                 </table>
               </Card>
+            )}
+          </Section>
+
+          <Section title="Disputes" count={(f.disputes ?? []).length}>
+            {(f.disputes ?? []).length === 0 ? (
+              <NoneYet text="No disputes on this freelancer’s projects." />
+            ) : (
+              <DisputeHistory disputes={f.disputes ?? []} />
+            )}
+          </Section>
+
+          <Section title="Reports Involving This User" count={(f.reports ?? []).length}>
+            {(f.reports ?? []).length === 0 ? (
+              <NoneYet text="No general reports submitted by or about this freelancer." />
+            ) : (
+              <UserReports reports={f.reports ?? []} />
             )}
           </Section>
 

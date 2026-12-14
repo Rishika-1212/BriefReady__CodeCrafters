@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { Briefcase, CheckCircle2, Info, LogIn, Mail, ShieldCheck, UserRound, Zap } from 'lucide-react';
+import { Briefcase, CheckCircle2, Eye, EyeOff, Info, LogIn, Mail, ShieldCheck, UserRound, Zap } from 'lucide-react';
 import { AuthRateLimitError, useAuth } from '../../context/AuthContext';
 import { cn, errorMessage } from '../../lib/utils';
 import { AuthArt, LeafLogo } from '../../components/Illustrations';
@@ -35,6 +35,7 @@ export default function AuthPage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState<'email' | 'google' | 'guest' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -198,7 +199,19 @@ export default function AuthPage() {
               <input className="field" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" />
             </Field>
             <Field label="Password">
-              <input className="field" type="password" autoComplete={isAdminLogin || mode === 'login' ? 'current-password' : 'new-password'} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 6 characters" />
+              <div className="relative">
+                <input className="field pr-11" type={showPassword ? 'text' : 'password'} autoComplete={isAdminLogin || mode === 'login' ? 'current-password' : 'new-password'} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 6 characters" />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showPassword}
+                  title={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-muted-soft hover:bg-black/5 hover:text-ink"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </Field>
 
             {error && <p className="rounded-lg bg-blush px-3.5 py-2.5 text-sm font-medium text-bad" role="alert">{error}</p>}

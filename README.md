@@ -17,7 +17,7 @@ briefReady_CodeCrafters/
 │   └── app/worker/             # Job runner: scope guard, embedding queue, 7-day auto-accept sweep
 ├── frontend/                   # React + TypeScript + Vite SPA (botanical #F7F5EE & #234634 theme)
 │   └── src/features/           # brief, tickets, search, servers, chat, milestones, reviews, admin
-├── supabase/                   # Unified PostgreSQL + pgvector migrations (001–011) & seed.sql
+├── supabase/                   # Unified PostgreSQL + pgvector migrations (001–012) & seed.sql
 ├── scripts/                    # Synthetic dataset generator (`generate_mock_data.py`)
 └── start_dev.ps1               # Windows local stack launcher (API + worker + Vite)
 ```
@@ -133,10 +133,29 @@ policy in one atomic Redis script. Over the limit, the API answers **HTTP 429** 
   `INSERT` for `anon`/`authenticated` on messages, tickets, proposals, milestones and reviews, so the API's limits cannot be
   bypassed. SELECT, UPDATE, DELETE, RLS policies and Realtime are unchanged. Apply it manually, after 010, once posting
   a chat message, creating a ticket, submitting a proposal, creating a milestone and creating a review have all been
-  tested through the app.
+  tested through the app. Migration `012_general_disputes.sql` (Report Dispute) is independent of 010/011 and applies after them.
 * **Login / password recovery** go straight to Supabase Auth, which enforces its own per-IP limits. Review them in
   Dashboard → Authentication → Rate Limits, and consider enabling CAPTCHA (Authentication → Attack Protection). The
   login form also backs off after three failed attempts and explains Supabase's 429s.
+
+### 4d. Report Dispute
+
+Clients and freelancers have a **Report Dispute** page in the sidebar (below Project/Active Servers). They pick a person
+of the opposite role (search by name or email; emails are shown masked) or the **Admin** team, optionally one of their
+own projects involving that person, and describe the issue (20–2000 characters).
+
+* **Submit:** `POST /api/v1/reports` (`{target_type: "user"|"admin", reported_user_id, ticket_id, reason}`). The server
+  checks the person exists and has the opposite role, blocks self-reports, and only accepts a project that belongs to the
+  reporter and involves the reported person. Helpers: `GET /api/v1/reports/people?q=`, `GET /api/v1/reports/projects?with_user=`,
+  `GET /api/v1/reports/mine`. Submissions share the `dispute` rate limit and are duplicate-protected.
+* **Storage:** migration `012_general_disputes.sql` adds `public.general_disputes` (project optional; reports to the admin
+  team store no user id). Existing project disputes (`public.disputes`) are unchanged, and a general report never changes
+  a ticket, milestone or account.
+* **Admin:** the existing **Dispute Queue** (`GET /api/v1/admin/disputes`) now returns both kinds in one list
+  (`kind: "project" | "general"`, plus reporter/reported names and roles). Project disputes keep **Resolve**; general
+  reports get **Review**: `PATCH /api/v1/admin/reports/{id}` sets `under_review`, `resolved` or `dismissed` and stores
+  internal notes (never shown to the reporter).
+* Apply `012` after `011`. Demo mode has no real accounts, so the page explains it needs the live backend.
 
 ### 5. Run the Full Development Stack
 

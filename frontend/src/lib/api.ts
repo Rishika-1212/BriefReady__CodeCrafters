@@ -16,6 +16,10 @@ import type {
   Channel,
   Dispute,
   DisputeResolution,
+  MyReport,
+  ReportInput,
+  ReportPerson,
+  ReportProject,
   FreelancerResult,
   FreelancerSearchParams,
   ItemStatus,
@@ -485,6 +489,11 @@ export const api = {
       if (isMockMode()) return mock.admin.resolveDispute(disputeId, resolution, note);
       return http<Dispute>('POST', `/api/v1/admin/disputes/${disputeId}/resolve`, { resolution, note });
     },
+    /** General reports only: mark under review / resolve / dismiss and keep internal notes. */
+    reviewReport(reportId: string, update: { status?: 'under_review' | 'resolved' | 'dismissed'; admin_notes?: string }): Promise<Dispute> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<Dispute>('PATCH', `/api/v1/admin/reports/${encodeURIComponent(reportId)}`, update);
+    },
     // Platform directory: live data only. Demo mode has no real accounts, so nothing is invented.
     clients(params: AdminListParams = {}): Promise<AdminPage<AdminClientSummary>> {
       if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
@@ -506,6 +515,26 @@ export const api = {
     deleteUser(userId: string): Promise<void> {
       if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
       return http<void>('DELETE', `/api/v1/admin/users/${encodeURIComponent(userId)}`);
+    },
+  },
+
+  /** Report Dispute (client <-> freelancer, or to the admin team). Live API only: demo mode has no real users. */
+  reports: {
+    people(q: string): Promise<ReportPerson[]> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<ReportPerson[]>('GET', `/api/v1/reports/people?q=${encodeURIComponent(q)}`);
+    },
+    projects(withUser?: string | null): Promise<ReportProject[]> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<ReportProject[]>('GET', `/api/v1/reports/projects${withUser ? `?with_user=${encodeURIComponent(withUser)}` : ''}`);
+    },
+    submit(input: ReportInput): Promise<MyReport> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<MyReport>('POST', '/api/v1/reports', input);
+    },
+    mine(): Promise<MyReport[]> {
+      if (isMockMode()) return Promise.resolve([]);
+      return http<MyReport[]>('GET', '/api/v1/reports/mine');
     },
   },
 

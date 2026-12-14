@@ -199,3 +199,28 @@ async def test_delete_user_refuses_self_before_touching_the_database():
     with pytest.raises(HTTPException) as exc:
         await svc.delete_user(UUID(CLIENT_ID), UUID(CLIENT_ID))
     assert exc.value.status_code == 400
+
+
+# ------------------------------------------------------------------------------------ dispute history on profiles
+def test_dispute_stats_count_distinct_projects_not_dispute_rows():
+    from app.modules.admin.service import _EVER_DISPUTED, dispute_stats_sql
+
+    sql = " ".join(dispute_stats_sql("$1").split())
+    # one row per involved ticket (no join to disputes in the FROM list), so several disputes never multiply a project
+    assert "from public.tickets t where" in sql and "join public.disputes" not in sql
+    assert "disputes_open" in sql and "disputes_resolved" in sql and "reports_received" in sql and "reports_submitted" in sql
+    # a project counts as disputed from any of three sources: a dispute row, the ticket status, or the server status
+    assert "public.disputes dd" in _EVER_DISPUTED and "t.status = 'disputed'" in _EVER_DISPUTED and "sd.status = 'disputed'" in _EVER_DISPUTED
+
+
+def test_profile_schemas_accept_old_and_new_shapes():
+    from app.modules.admin import schemas as sc
+
+    stats = sc.ClientStats()
+    assert (stats.projects_disputed, stats.disputes_open, stats.disputes_resolved, stats.reports_received) == (0, 0, 0, 0)
+    assert sc.FreelancerStats().disputes_open == 0
+    now = datetime.now(timezone.utc)
+    ref = sc.DisputeRef(id=UUID(CLIENT_ID), ticket_id=UUID(CLIENT_ID), ticket_title="t", status="open", reason="r", created_at=now)
+    assert ref.direction == "against_user"
+    rep = sc.UserReportRef(id=UUID(CLIENT_ID), direction="received", category="Report about a user", status="open", reason="r", created_at=now)
+    assert rep.ticket_id is None

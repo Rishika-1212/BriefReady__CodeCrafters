@@ -127,6 +127,26 @@ describe('Deliverable uploads go through the API-issued signed URL', () => {
   });
 });
 
+describe('Password visibility toggle', () => {
+  it('shows and hides the password with an eye button', async () => {
+    render(
+      <MemoryRouter initialEntries={['/login']}>
+        <ToastProvider><AuthProvider><App /></AuthProvider></ToastProvider>
+      </MemoryRouter>,
+    );
+    const input = (await screen.findByPlaceholderText('At least 6 characters', undefined, { timeout: 8000 })) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'secret-pass' } });
+    expect(input.type).toBe('password');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show password' }));
+    expect(input.type).toBe('text');
+    expect(input.value).toBe('secret-pass');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hide password' }));
+    expect(input.type).toBe('password');
+  });
+});
+
 describe('Login brute-force backoff', () => {
   const T = { timeout: 8000 };
   function mountLogin() {

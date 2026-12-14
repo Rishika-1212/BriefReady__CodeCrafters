@@ -5,6 +5,7 @@ import { Avatar, Button, Card, EmptyState, Pill } from '../../components/ui/prim
 import { getApiMode, subscribeApiMode } from '../../lib/api';
 import { useDebounced } from '../../lib/hooks';
 import { formatINR } from '../../lib/utils';
+import type { AdminDisputeRef, AdminProjectDispute, AdminUserReport } from '../../types';
 
 /* Shared building blocks for the admin Clients / Freelancers directory pages. */
 
@@ -123,11 +124,12 @@ export function Pager({ page, total, pageSize, onPage }: { page: number; total: 
   );
 }
 
-export function StatTile({ label, value, tone = 'default' }: { label: string; value: ReactNode; tone?: 'default' | 'sage' | 'blush' }) {
+export function StatTile({ label, value, tone = 'default', hint }: { label: string; value: ReactNode; tone?: 'default' | 'sage' | 'blush'; hint?: string }) {
   return (
     <Card tone={tone} className="px-4 py-3">
       <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">{label}</p>
       <p className="mt-1 font-display text-2xl font-bold text-ink">{value}</p>
+      {hint && <p className="mt-0.5 text-[11px] text-muted">{hint}</p>}
     </Card>
   );
 }
@@ -174,6 +176,98 @@ export function Section({ title, count, children }: { title: string; count?: num
       </h2>
       {children}
     </section>
+  );
+}
+
+/** "2 open · 1 resolved" caption under the Disputed tile (distinct projects, not dispute rows). */
+export function disputeHint(s: { disputes_open?: number; disputes_resolved?: number }): string | undefined {
+  const open = s.disputes_open ?? 0;
+  const resolved = s.disputes_resolved ?? 0;
+  return open + resolved === 0 ? undefined : `${open} open · ${resolved} resolved`;
+}
+
+const shortId = (id: string) => id.slice(0, 8);
+
+/** Project title with its ID and the two parties, used by both profile pages' project tables. */
+export function ProjectCell({ id, title, client, freelancer }: { id: string; title: string; client?: string | null; freelancer?: string | null }) {
+  return (
+    <>
+      <p className="font-medium text-ink">{title}</p>
+      <p className="mt-0.5 text-[11px] text-muted-soft">
+        ID <span className="font-mono">{shortId(id)}</span>
+        {client ? <> · Client: {client}</> : null}
+        {freelancer ? <> · Freelancer: {freelancer}</> : null}
+      </p>
+    </>
+  );
+}
+
+/** Status badge for a project row: shows a "Disputed" badge while a dispute is active, and the dispute history otherwise. */
+export function ProjectDisputeNote({ p }: { p: AdminProjectDispute }) {
+  if (!p.dispute_id && !p.is_disputed) return null;
+  const open = Boolean(p.is_disputed);
+  return (
+    <div className="mt-1.5 max-w-[260px] space-y-1">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {open ? <Pill tone="coral">Disputed</Pill> : <Pill tone="green">Dispute resolved</Pill>}
+        {(p.disputes_total ?? 0) > 1 && <span className="text-[11px] text-muted">{p.disputes_total} disputes</span>}
+      </div>
+      {p.dispute_raised_at && <p className="text-[11px] text-muted-soft">Raised {fmtDate(p.dispute_raised_at)}</p>}
+      {p.dispute_reason && <p className="line-clamp-3 text-[12px] text-muted">{p.dispute_reason}</p>}
+      {!open && p.dispute_resolution && <p className="text-[11px] text-muted-soft">Resolution: {p.dispute_resolution}</p>}
+    </div>
+  );
+}
+
+/** Project disputes involving the user: raised by them or against them, open ones first. */
+export function DisputeHistory({ disputes }: { disputes: AdminDisputeRef[] }) {
+  return (
+    <div className="space-y-2">
+      {disputes.map((d) => (
+        <Card key={d.id} className="p-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusPill status={d.status} />
+            {d.direction && (
+              <Pill tone={d.direction === 'raised_by_user' ? 'sand' : 'coral'}>
+                {d.direction === 'raised_by_user' ? 'Raised by this user' : 'Raised against this user'}
+              </Pill>
+            )}
+            <span className="font-medium text-ink">{d.ticket_title}</span>
+            <span className="text-xs text-muted-soft">· ID <span className="font-mono">{shortId(d.ticket_id)}</span> · {fmtDate(d.created_at)}</span>
+          </div>
+          <p className="mt-1 text-xs text-muted">
+            {d.raised_by_name ? `Raised by ${d.raised_by_name}${d.raised_by_role ? ` (${d.raised_by_role})` : ''}` : null}
+            {d.other_party_name ? ` · Other party: ${d.other_party_name}` : null}
+            {d.status === 'resolved' && d.resolution ? ` · Resolution: ${d.resolution}${d.resolved_at ? ` on ${fmtDate(d.resolved_at)}` : ''}` : null}
+          </p>
+          <p className="mt-2 text-sm text-muted">{d.reason}</p>
+        </Card>
+      ))}
+      <Link to="/admin/disputes" className="inline-block text-sm font-semibold text-forest hover:underline">Open the dispute queue</Link>
+    </div>
+  );
+}
+
+/** General reports (never counted as disputed projects) the user submitted or received. */
+export function UserReports({ reports }: { reports: AdminUserReport[] }) {
+  return (
+    <div className="space-y-2">
+      {reports.map((r) => (
+        <Card key={r.id} className="p-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <Pill tone={r.direction === 'received' ? 'coral' : 'sand'}>{r.direction === 'received' ? 'Received (against this user)' : 'Submitted by this user'}</Pill>
+            <StatusPill status={r.status} />
+            <span className="text-sm font-medium text-ink">{r.category}</span>
+            <span className="text-xs text-muted-soft">· ID <span className="font-mono">{shortId(r.id)}</span> · {fmtDate(r.created_at)}</span>
+          </div>
+          <p className="mt-1 text-xs text-muted">
+            {r.reporter_name ?? 'Unknown'}{r.reporter_role ? ` (${r.reporter_role})` : ''} reported {r.reported_name ?? 'Unknown'}{r.reported_role ? ` (${r.reported_role})` : ''}
+            {r.ticket_id ? ` · Related project: ${r.ticket_title ?? shortId(r.ticket_id)}` : ' · No project associated'}
+          </p>
+          <p className="mt-2 text-sm text-muted">{r.reason}</p>
+        </Card>
+      ))}
+    </div>
   );
 }
 

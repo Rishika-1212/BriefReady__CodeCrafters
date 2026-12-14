@@ -50,6 +50,15 @@ class ClientTicket(BaseModel):
     server_status: str | None = None
     freelancer_id: UUID | None = None
     freelancer_name: str | None = None
+    client_name: str | None = None
+    # Dispute info for this project (None when it was never disputed); `disputes_total` counts every dispute record.
+    is_disputed: bool = False        # an open dispute exists, or the ticket/server is currently in 'disputed'
+    dispute_id: UUID | None = None
+    dispute_status: str | None = None    # status of the most relevant dispute (open first, else latest)
+    dispute_reason: str | None = None
+    dispute_resolution: str | None = None
+    dispute_raised_at: datetime | None = None
+    disputes_total: int = 0
 
 
 class Collaborator(BaseModel):
@@ -70,6 +79,29 @@ class DisputeRef(BaseModel):
     resolution: str | None = None
     reason: str
     created_at: datetime
+    resolved_at: datetime | None = None
+    # Who raised it, and whether the viewed user raised it or it was raised against them.
+    raised_by: UUID | None = None
+    raised_by_name: str | None = None
+    raised_by_role: str | None = None
+    other_party_name: str | None = None
+    direction: str = "against_user"      # 'raised_by_user' | 'against_user'
+
+
+class UserReportRef(BaseModel):
+    """A general report (`general_disputes`) the user submitted or received. Never counted as a disputed project."""
+    id: UUID
+    direction: str                       # 'received' | 'submitted'
+    category: str                        # 'Report about a user' | 'Report to the admin team'
+    status: str
+    reason: str
+    created_at: datetime
+    reporter_name: str | None = None
+    reporter_role: str | None = None
+    reported_name: str | None = None
+    reported_role: str | None = None
+    ticket_id: UUID | None = None        # association only; not a project dispute
+    ticket_title: str | None = None
 
 
 class ClientStats(BaseModel):
@@ -81,8 +113,12 @@ class ClientStats(BaseModel):
     projects_total: int = 0
     projects_active: int = 0
     projects_completed: int = 0
-    projects_disputed: int = 0
-    disputes_count: int = 0
+    projects_disputed: int = 0       # DISTINCT projects with any dispute (open or resolved) or currently disputed
+    disputes_count: int = 0          # same value as projects_disputed (kept for older clients of the API)
+    disputes_open: int = 0           # distinct projects with an open dispute / currently disputed
+    disputes_resolved: int = 0       # distinct projects whose disputes are all resolved
+    reports_received: int = 0        # general reports about this user (not project disputes)
+    reports_submitted: int = 0
 
 
 class ClientDetail(PersonBase):
@@ -90,6 +126,7 @@ class ClientDetail(PersonBase):
     tickets: list[ClientTicket]
     freelancers: list[Collaborator]
     disputes: list[DisputeRef]
+    reports: list[UserReportRef] = Field(default_factory=list)
 
 
 # ----------------------------------------------------------------------------- freelancers
@@ -112,8 +149,17 @@ class FreelancerProject(BaseModel):
     agreed_price: Decimal
     client_id: UUID
     client_name: str
+    freelancer_id: UUID | None = None
+    freelancer_name: str | None = None
     created_at: datetime
     completed_at: datetime | None = None
+    is_disputed: bool = False
+    dispute_id: UUID | None = None
+    dispute_status: str | None = None
+    dispute_reason: str | None = None
+    dispute_resolution: str | None = None
+    dispute_raised_at: datetime | None = None
+    disputes_total: int = 0
 
 
 class FreelancerProposal(BaseModel):
@@ -144,7 +190,11 @@ class FreelancerStats(BaseModel):
     projects_total: int = 0
     projects_active: int = 0
     projects_completed: int = 0
-    projects_disputed: int = 0
+    projects_disputed: int = 0       # DISTINCT projects with any dispute (open or resolved) or currently disputed
+    disputes_open: int = 0
+    disputes_resolved: int = 0
+    reports_received: int = 0
+    reports_submitted: int = 0
     rating: float | None = None
     review_count: int = 0
 
@@ -166,3 +216,5 @@ class FreelancerDetail(PersonBase):
     proposals: list[FreelancerProposal]
     clients: list[Collaborator]
     past_projects: list[PastProject]
+    disputes: list[DisputeRef] = Field(default_factory=list)
+    reports: list[UserReportRef] = Field(default_factory=list)

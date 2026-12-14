@@ -5,8 +5,8 @@ import { api } from '../../lib/api';
 import { useAsync } from '../../lib/hooks';
 import { Card, EmptyState, ErrorNotice, LoadingBlock, Pill } from '../../components/ui/primitives';
 import {
-  BackLink, LiveOnlyNotice, MiniStat, NoneYet, PersonAvatar, PersonCardLink, Section, StatTile, StatusPill, fmtDate,
-  fmtMoney, isNotFound, useIsLiveApi,
+  BackLink, DisputeHistory, LiveOnlyNotice, MiniStat, NoneYet, PersonAvatar, PersonCardLink, ProjectCell, ProjectDisputeNote,
+  Section, StatTile, StatusPill, UserReports, disputeHint, fmtDate, fmtMoney, isNotFound, useIsLiveApi,
 } from './directoryUi';
 
 export default function AdminClientDetailsPage() {
@@ -54,7 +54,7 @@ export default function AdminClientDetailsPage() {
             <StatTile label="Open tickets" value={c.stats.tickets_open} />
             <StatTile label="Active projects" value={c.stats.projects_active} />
             <StatTile label="Completed" value={c.stats.projects_completed} tone="sage" />
-            <StatTile label="Disputed" value={c.stats.disputes_count} tone={c.stats.disputes_count > 0 ? 'blush' : 'default'} />
+            <StatTile label="Disputed" value={c.stats.projects_disputed ?? c.stats.disputes_count} hint={disputeHint(c.stats)} tone={(c.stats.disputes_open ?? c.stats.projects_disputed ?? c.stats.disputes_count) > 0 ? 'blush' : 'default'} />
             <StatTile label="Drafts" value={c.stats.tickets_draft} />
           </div>
 
@@ -77,8 +77,11 @@ export default function AdminClientDetailsPage() {
                   <tbody className="divide-y divide-line">
                     {c.tickets.map((t) => (
                       <tr key={t.id} className="align-top">
-                        <td className="max-w-[280px] px-4 py-3 font-medium text-ink">{t.title}</td>
-                        <td className="px-4 py-3"><StatusPill status={t.status} /></td>
+                        <td className="max-w-[280px] px-4 py-3"><ProjectCell id={t.id} title={t.title} client={t.client_name ?? c.name} freelancer={t.freelancer_name} /></td>
+                        <td className="px-4 py-3">
+                          <StatusPill status={t.status} />
+                          <ProjectDisputeNote p={t} />
+                        </td>
                         <td className="px-4 py-3">
                           {t.freelancer_id ? (
                             <Link to={`/admin/freelancers/${t.freelancer_id}`} className="font-medium text-forest hover:underline">{t.freelancer_name}</Link>
@@ -132,20 +135,15 @@ export default function AdminClientDetailsPage() {
             {c.disputes.length === 0 ? (
               <NoneYet text="No disputes on this client’s projects." />
             ) : (
-              <div className="space-y-2">
-                {c.disputes.map((d) => (
-                  <Card key={d.id} className="p-4">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <StatusPill status={d.status} />
-                      <span className="font-medium text-ink">{d.ticket_title}</span>
-                      <span className="text-xs text-muted-soft">· {fmtDate(d.created_at)}</span>
-                      {d.resolution && <span className="text-xs text-muted">· Resolution: {d.resolution}</span>}
-                    </div>
-                    <p className="mt-2 text-sm text-muted">{d.reason}</p>
-                  </Card>
-                ))}
-                <Link to="/admin/disputes" className="inline-block text-sm font-semibold text-forest hover:underline">Open the dispute queue</Link>
-              </div>
+              <DisputeHistory disputes={c.disputes} />
+            )}
+          </Section>
+
+          <Section title="Reports Involving This User" count={(c.reports ?? []).length}>
+            {(c.reports ?? []).length === 0 ? (
+              <NoneYet text="No general reports submitted by or about this client." />
+            ) : (
+              <UserReports reports={c.reports ?? []} />
             )}
           </Section>
         </>
