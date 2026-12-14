@@ -13,19 +13,8 @@ const ROLES: Array<{ value: Role; title: string; body: string; icon: typeof Brie
   { value: 'admin', title: 'Admin', body: 'I moderate platform disputes', icon: ShieldCheck },
 ];
 
-function GoogleMark() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden>
-      <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5a5.6 5.6 0 0 1-2.4 3.7v3h3.9c2.3-2.1 3.5-5.2 3.5-8.9z" />
-      <path fill="#34A853" d="M12 24c3.2 0 6-1.1 7.9-2.9l-3.9-3c-1.1.7-2.5 1.2-4 1.2-3.1 0-5.7-2.1-6.6-4.9H1.4v3.1A12 12 0 0 0 12 24z" />
-      <path fill="#FBBC05" d="M5.4 14.4a7.2 7.2 0 0 1 0-4.8V6.5H1.4a12 12 0 0 0 0 10.9l4-3z" />
-      <path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.5 1.8l3.4-3.4A12 12 0 0 0 1.4 6.5l4 3.1C6.3 6.9 8.9 4.8 12 4.8z" />
-    </svg>
-  );
-}
-
 export default function AuthPage() {
-  const { user, loading, signInWithEmail, signInAsAdmin, signUpWithEmail, signInWithGoogle, continueAsGuest } = useAuth();
+  const { user, loading, signInWithEmail, signInAsAdmin, signUpWithEmail, continueAsGuest } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const from = (location.state as { from?: string } | null)?.from ?? '/';
@@ -36,7 +25,7 @@ export default function AuthPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [busy, setBusy] = useState<'email' | 'google' | 'guest' | null>(null);
+  const [busy, setBusy] = useState<'email' | 'guest' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // Client-side backoff after repeated failed logins (UX only; Supabase Auth enforces the real per-IP limits).
@@ -94,17 +83,6 @@ export default function AuthPage() {
         if (lockSecs > 0) setLockedUntil(Date.now() + lockSecs * 1000);
       }
     } finally {
-      setBusy(null);
-    }
-  };
-
-  const google = async () => {
-    setError(null);
-    setBusy('google');
-    try {
-      await signInWithGoogle(role);
-    } catch (err) {
-      setError(errorMessage(err));
       setBusy(null);
     }
   };
@@ -227,9 +205,6 @@ export default function AuthPage() {
               <div className="my-3.5 flex items-center gap-3 text-xs text-muted-soft"><span className="h-px flex-1 bg-line" /> or <span className="h-px flex-1 bg-line" /></div>
 
               <div className="space-y-2.5">
-                <Button variant="secondary" size="md" className="w-full" loading={busy === 'google'} disabled={busy !== null} icon={<GoogleMark />} onClick={() => void google()}>
-                  Continue with Google
-                </Button>
                 <Button variant="soft" size="md" className="w-full" loading={busy === 'guest'} disabled={busy !== null} icon={<Zap className="h-4 w-4" />} onClick={() => void guest()}>
                   Continue as Guest
                 </Button>

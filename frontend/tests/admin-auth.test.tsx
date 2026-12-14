@@ -87,7 +87,7 @@ describe('Admin login option', () => {
     mount('/login');
     await screen.findByRole('heading', { name: 'Welcome back' }, T);
     expect(screen.getByRole('tab', { name: 'Sign up' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Continue with Google/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Continue with Google/ })).toBeNull(); // Google sign-in was removed
     expect(screen.getByRole('button', { name: /Continue as Guest/ })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: /^Admin/ }));
