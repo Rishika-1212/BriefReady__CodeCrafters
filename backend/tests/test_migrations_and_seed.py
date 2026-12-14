@@ -42,6 +42,8 @@ EXPECTED_MIGRATIONS = [
     "011_restrict_direct_writes.sql",
     "012_general_disputes.sql",
     "013_user_warnings.sql",
+    "014_mutual_proposal_acceptance.sql",
+    "015_confirmation_window_and_expiry.sql",
 ]
 
 EXPECTED_TABLES = [

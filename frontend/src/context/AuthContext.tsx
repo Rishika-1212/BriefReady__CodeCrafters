@@ -46,7 +46,6 @@ function readStored<T>(key: string): T | null {
   }
 }
 
-/** Browser-stored roles are user-editable: never let them yield 'admin'. */
 /** Supabase Auth enforces its own per-IP rate limits on sign-in/sign-up/recovery; explain them instead of echoing raw text. */
 export class AuthRateLimitError extends Error {}
 
@@ -57,6 +56,7 @@ function authFailure(error: { message: string; status?: number; code?: string })
   return new Error(error.message);
 }
 
+/** Browser-stored roles are user-editable: never let them yield 'admin'. */
 function nonAdminRole(value: unknown): Role {
   return value === 'freelancer' ? 'freelancer' : 'client';
 }
@@ -78,7 +78,8 @@ async function fetchProfileRole(userId: string): Promise<string | null> {
   }
 }
 
-function mapUser(u: User, profileRole?: string | null): AppUser {
+/** `admin` is granted only from the verified `profiles` row; `user_metadata.role` can never produce it. */
+export function mapUser(u: User, profileRole?: string | null): AppUser {
   const meta = (u.user_metadata ?? {}) as Record<string, unknown>;
   const stored = localStorage.getItem(PENDING_ROLE_KEY);
   const role: Role =
@@ -151,6 +152,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!alive) return;
       if (session?.user) {
         const sessionUser = session.user;
+        if (event === 'SIGNED_IN') resetView(); // a new sign-in never inherits the previous account's view
         const mapped = mapUser(sessionUser);
         // Token refreshes etc. must not drop a role already verified from `profiles`.
         setUser((prev) => (prev && prev.id === mapped.id && prev.role === 'admin' ? { ...mapped, role: 'admin' } : mapped));
@@ -168,6 +170,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           void sb.auth.updateUser({ data: { role: mapped.role } });
         }
       } else if (event === 'SIGNED_OUT') {
+        resetView();
         setUser(sanitizeStoredUser(readStoredFromSession<AppUser>(GUEST_KEY) ?? readStored<AppUser>(LOCAL_KEY)));
       }
     });
@@ -180,22 +183,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const apiMode = useSyncExternalStore(subscribeApiMode, getApiMode, getApiMode);
   const isAdmin = Boolean(user && user.role === 'admin' && !user.isLocal && !user.isGuest);
   const canPreviewAdmin = isAdmin || apiMode === 'demo';
-  // Verified admins are locked to the admin view; others only reach it as a mock-only demo preview.
+  // Authenticated Supabase accounts (everything except guest / local demo sessions) cannot switch views.
+  const isLiveMode = Boolean(supabase) && !user?.isLocal && !user?.isGuest;
+  // Verified admins are locked to the admin view and other live accounts to their real role; only guest and
+  // local demo sessions may switch views (admin there is a mock-only preview). The API stays authoritative.
   const viewRole: Role = isAdmin
     ? 'admin'
-    : storedView === 'admin'
-      ? (canPreviewAdmin ? 'admin' : nonAdminRole(user?.role))
-      : (storedView ?? nonAdminRole(user?.role));
+    : isLiveMode
+      ? nonAdminRole(user?.role)
+      : storedView === 'admin'
+        ? (canPreviewAdmin ? 'admin' : nonAdminRole(user?.role))
+        : (storedView ?? nonAdminRole(user?.role));
 
   useEffect(() => {
     setMockUser(user ? { id: user.id, name: user.name, isGuest: Boolean(user.isGuest) } : null);
     setGuestDemoMode(Boolean(user?.isGuest));
   }, [user]);
 
-  const setViewRole = useCallback((role: Role) => {
-    localStorage.setItem(VIEW_KEY, role);
-    setStoredView(role);
-  }, []);
+  const setViewRole = useCallback(
+    (role: Role) => {
+      if (isLiveMode) return;
+      localStorage.setItem(VIEW_KEY, role);
+      setStoredView(role);
+    },
+    [isLiveMode],
+  );
 
   const signInWithEmail = useCallback(
     async (email: string, password: string) => {

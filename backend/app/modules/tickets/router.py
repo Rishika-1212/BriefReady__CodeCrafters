@@ -12,7 +12,7 @@ from app.modules.reports.schemas import AdminDisputeItem
 from app.core.types import NonNegativeMoney
 from app.modules.tickets import service
 from app.modules.tickets.schemas import (
-    AcceptProposalResponse, AdminDisputeResolveRequest, DisputeCreateRequest, DisputeOut,
+    AcceptProposalResponse, AdminDisputeResolveRequest, DeclineProposalResponse, DisputeCreateRequest, DisputeOut,
     InviteFreelancerRequest, ProposalCreate, ProposalDraftResponse, ProposalOut, TicketCreate,
     TicketListResponse, TicketMatchesResponse, TicketOut, TicketStatus, TicketTransitionRequest,
     WithdrawProposalResponse,
@@ -107,9 +107,21 @@ async def list_proposals(ticket_id: UUID, user: CurrentUser) -> list[ProposalOut
 
 
 @router.post("/proposals/{proposal_id}/accept", response_model=AcceptProposalResponse,
-             summary="Atomically accept a proposal and create the project server")
+             summary="Client accepts a proposal, moving it to accepted_pending_confirmation")
 async def accept_proposal(proposal_id: UUID, user: CurrentUser) -> AcceptProposalResponse:
     return await service.accept_proposal(proposal_id, user.id)
+
+
+@router.post("/proposals/{proposal_id}/confirm", response_model=AcceptProposalResponse,
+             summary="Freelancer confirms an accepted proposal, atomically creating the project server")
+async def confirm_proposal(proposal_id: UUID, user: CurrentUser) -> AcceptProposalResponse:
+    return await service.confirm_proposal(proposal_id, user.id)
+
+
+@router.post("/proposals/{proposal_id}/decline", response_model=DeclineProposalResponse,
+             summary="Freelancer declines an accepted_pending_confirmation proposal")
+async def decline_proposal(proposal_id: UUID, user: CurrentUser) -> DeclineProposalResponse:
+    return await service.decline_proposal(proposal_id, user.id)
 
 
 @router.post("/proposals/{proposal_id}/withdraw", response_model=WithdrawProposalResponse,

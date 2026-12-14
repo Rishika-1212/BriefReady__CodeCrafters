@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import App from '../src/App';
 import { AuthProvider } from '../src/context/AuthContext';
@@ -28,8 +28,12 @@ const T = { timeout: 8000 };
 async function guestIn(role: 'client' | 'freelancer' = 'client') {
   if (role === 'freelancer') fireEvent.click(screen.getByRole('button', { name: /Freelancer/ }));
   fireEvent.click(await screen.findByRole('button', { name: /Continue as Guest/ }));
-  if (role === 'freelancer') await screen.findByText('Freelancer Workspace', undefined, T);
-  else await screen.findByText('Clarity before commitment.', undefined, T);
+  if (role === 'freelancer') {
+    await screen.findByText('Freelancer Workspace', undefined, T);
+    await screen.findAllByRole('button', { name: /Browse Open Briefs/ }, T);
+  } else {
+    await screen.findByText('Clarity before commitment.', undefined, T);
+  }
 }
 
 describe('BriefReady smoke', () => {
@@ -72,18 +76,8 @@ describe('BriefReady smoke', () => {
     const accept = (await screen.findAllByRole('button', { name: 'Accept Proposal' }, T))[0];
     fireEvent.click(accept);
 
-    // server
-    await screen.findAllByText('Deliverable progress', undefined, T);
-    expect(screen.getAllByText('requirements').length).toBeGreaterThan(0);
-
-    // scope guard (dual-approval workflow)
-    const box = screen.getByLabelText('Message #general');
-    fireEvent.change(box, { target: { value: 'Can you also add table reservations? Customers keep asking.' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
-    await screen.findByText(/Possible scope change detected/, undefined, T);
-    fireEvent.click(screen.getByRole('button', { name: /Propose as Change Request/ }));
-    await screen.findByText(/Waiting for dual approval/, undefined, T);
-    expect(screen.getAllByText(/Client accepted/).length).toBeGreaterThan(0);
+    // mutual acceptance: client sees awaiting freelancer confirmation (server not active yet)
+    await screen.findByText(/Waiting for freelancer confirmation/, undefined, T);
 
     expect(errors, errors.join('\n')).toEqual([]);
   });
@@ -92,6 +86,8 @@ describe('BriefReady smoke', () => {
     const authApp = mount('/login');
     await guestIn('freelancer');
     authApp.unmount();
+    window.history.pushState({}, '', '/');
+    cleanup();
     mount('/tickets', 'freelancer');
     await screen.findByRole('heading', { name: 'Open Briefs & Jobs' }, T);
     const cards = await screen.findAllByRole('button', { name: /Readiness|ready/ }).catch(() => []);

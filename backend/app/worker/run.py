@@ -24,6 +24,7 @@ from app.core.db import db
 from app.worker.jobs import Reschedule
 from app.worker.jobs.auto_accept import auto_accept_milestones
 from app.worker.jobs.embeddings import compute_freelancer_embedding, compute_ticket_embedding
+from app.worker.jobs.proposal_expiry import expire_pending_proposals
 from app.worker.jobs.scope_check import scope_check
 from app.modules.uploads.service import sweep_orphan_uploads
 
@@ -35,6 +36,7 @@ HANDLERS: dict[str, Handler] = {
     "compute_freelancer_embedding": compute_freelancer_embedding,
     "scope_check": scope_check,
     "auto_accept_milestones": auto_accept_milestones,
+    "expire_pending_proposals": expire_pending_proposals,
 }
 STALE_AFTER = timedelta(minutes=10)
 WORKER_ID = f"{socket.gethostname()}:{os.getpid()}"
@@ -103,6 +105,7 @@ async def worker_loop(stop: asyncio.Event) -> None:
     last_recovery = 0.0
     last_auto_accept = 0.0
     last_upload_sweep = 0.0
+    last_proposal_expiry = 0.0
     loop = asyncio.get_running_loop()
     while not stop.is_set():
         now_t = loop.time()
@@ -124,6 +127,12 @@ async def worker_loop(stop: asyncio.Event) -> None:
                 await sweep_orphan_uploads()
             except Exception:  # noqa: BLE001
                 logger.exception("orphan upload sweep failed")
+        if now_t - last_proposal_expiry >= s.auto_accept_sweep_interval_s:
+            last_proposal_expiry = now_t
+            try:
+                await expire_pending_proposals()
+            except Exception:  # noqa: BLE001
+                logger.exception("proposal expiry sweep failed")
         free = s.worker_concurrency - len(running)
         if free <= 0:
             await asyncio.wait(running, return_when=asyncio.FIRST_COMPLETED)
