@@ -15,8 +15,11 @@ export function TicketDetailDrawer({
   ticketId,
   onClose,
   onChanged,
+  applicantsHint,
 }: {
   ticketId: string | null;
+  /** Applicant count already known by the caller (the single-ticket API hides it from non-owners). */
+  applicantsHint?: number;
   onClose: () => void;
   onChanged: () => void;
 }) {
@@ -82,7 +85,7 @@ export function TicketDetailDrawer({
         note: note.trim(),
         assumptions,
       });
-      setData({ ...ticket, my_proposal: proposal, proposals_count: ticket.proposals_count + 1 });
+      setData({ ...ticket, my_proposal: proposal, proposals_count: applicants + 1 });
       toast.success('Proposal sent. The client will be notified.');
       onChanged();
     } catch (e) {
@@ -93,7 +96,7 @@ export function TicketDetailDrawer({
   };
 
   const withdraw = async () => {
-    if (!ticket?.my_proposal) return;
+    if (busy || !ticket?.my_proposal) return;
     setBusy(true);
     try {
       await api.tickets.withdrawProposal(ticket.my_proposal.id);
@@ -107,7 +110,38 @@ export function TicketDetailDrawer({
     }
   };
 
+  const confirm = async () => {
+    if (busy || !ticket?.my_proposal) return;
+    setBusy(true);
+    try {
+      await api.tickets.confirmProposal(ticket.my_proposal.id);
+      toast.success('Proposal confirmed. Your project server is ready.');
+      reload();
+      onChanged();
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const decline = async () => {
+    if (busy || !ticket?.my_proposal) return;
+    setBusy(true);
+    try {
+      await api.tickets.declineProposal(ticket.my_proposal.id);
+      toast.success('Proposal declined.');
+      reload();
+      onChanged();
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const mine = ticket?.my_proposal ?? null;
+  const applicants = Math.max(ticket?.proposals_count ?? 0, applicantsHint ?? 0);
   const tbcCount =
     ticket?.tbc_count ??
     ticket?.counts.tbc ??
@@ -140,9 +174,9 @@ export function TicketDetailDrawer({
             </Card>
             <Card className="p-3.5">
               <p className="flex items-center gap-1.5 text-xs text-muted">
-                <UserRound className="h-3.5 w-3.5" /> Proposals
+                <UserRound className="h-3.5 w-3.5" /> Applicants
               </p>
-              <p className="mt-1 text-sm font-bold">{ticket.proposals_count} so far</p>
+              <p className="mt-1 text-sm font-bold">{applicants === 0 ? 'No one has applied yet' : `${applicants} freelancer${applicants === 1 ? '' : 's'} applied`}</p>
             </Card>
           </div>
 
@@ -192,9 +226,13 @@ export function TicketDetailDrawer({
                   >
                     {mine.status === 'pending'
                       ? 'Awaiting client'
-                      : mine.status === 'accepted'
-                        ? 'Accepted'
-                        : 'Not selected'}
+                      : mine.status === 'accepted_pending_confirmation'
+                        ? 'Awaiting your confirmation'
+                        : mine.status === 'accepted'
+                          ? 'Accepted'
+                          : mine.status === 'expired'
+                            ? 'Confirmation expired'
+                            : 'Not selected'}
                   </Pill>
                 </div>
                 <p className="mt-2 text-sm">
@@ -209,6 +247,23 @@ export function TicketDetailDrawer({
                         <li key={i}>{a}</li>
                       ))}
                     </ul>
+                  </div>
+                )}
+                {mine.status === 'accepted_pending_confirmation' && (
+                  <div className="mt-4 space-y-2">
+                    {mine.confirmation_expires_at && (
+                      <p className="text-xs text-muted">
+                        Confirmation deadline: {new Date(mine.confirmation_expires_at).toLocaleString()}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap gap-2">
+                      <Button size="sm" loading={busy} disabled={busy} onClick={() => void confirm()}>
+                        Confirm & Start
+                      </Button>
+                      <Button size="sm" variant="ghost" className="text-bad" disabled={busy} onClick={() => void decline()}>
+                        Decline
+                      </Button>
+                    </div>
                   </div>
                 )}
                 {(mine.status === 'pending' || (mine.status === 'accepted' && ticket.status === 'assigned')) && (

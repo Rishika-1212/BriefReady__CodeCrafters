@@ -14,7 +14,7 @@ from app.core.db import db, enqueue_job
 from app.modules.search import service as search_service
 from app.modules.brief.deliverables import clean_deliverables
 from app.modules.tickets.schemas import (
-    AcceptProposalResponse, AdminDisputeResolveRequest, DisputeCreateRequest, DisputeOut,
+    AcceptProposalResponse, AdminDisputeResolveRequest, DeclineProposalResponse, DisputeCreateRequest, DisputeOut,
     ItemCountsOut, ProposalCreate, ProposalDraftResponse, ProposalOut, TicketCreate,
     TicketListResponse, TicketMatchesResponse, TicketOut, TicketStatus, TicketSummary,
     WithdrawProposalResponse,
@@ -462,6 +462,16 @@ async def accept_proposal(proposal_id: UUID, user_id: UUID) -> AcceptProposalRes
     return AcceptProposalResponse.model_validate(result)
 
 
+async def confirm_proposal(proposal_id: UUID, user_id: UUID) -> AcceptProposalResponse:
+    result = await db.fetchval("select confirm_proposal($1, $2)", proposal_id, user_id)
+    return AcceptProposalResponse.model_validate(result)
+
+
+async def decline_proposal(proposal_id: UUID, user_id: UUID) -> DeclineProposalResponse:
+    result = await db.fetchval("select decline_proposal($1, $2)", proposal_id, user_id)
+    return DeclineProposalResponse.model_validate(result)
+
+
 async def withdraw_proposal(proposal_id: UUID, user_id: UUID) -> WithdrawProposalResponse:
     """Freelancer withdraws a pending proposal OR withdraws from an `assigned` ticket (`assigned -> open`, archiving server)."""
     async with db.transaction() as conn:
@@ -532,17 +542,11 @@ async def raise_dispute(ticket_id: UUID, user_id: UUID, body: DisputeCreateReque
     return DisputeOut.model_validate(d)
 
 
-async def list_disputes(status_filter: str | None = None) -> list[DisputeOut]:
-    rows = await db.fetch(
-        """select d.id, d.ticket_id, d.server_id, t.title as ticket_title, d.raised_by, d.reason, d.status,
-                  d.resolution, d.resolution_note, d.resolved_by, d.resolved_at, d.created_at
-             from disputes d
-             join tickets t on t.id = d.ticket_id
-            where ($1::text is null or d.status = $1)
-            order by d.created_at desc""",
-        status_filter,
-    )
-    return [DisputeOut.model_validate(dict(r)) for r in rows]
+async def list_disputes(status_filter: str | None = None):
+    """Admin queue: project disputes plus general reports (see app.modules.reports.service)."""
+    from app.modules.reports.service import list_all_disputes  # local import: reports only reads this module's tables
+
+    return await list_all_disputes(status_filter)
 
 
 async def resolve_dispute(dispute_id: UUID, admin_id: UUID, body: AdminDisputeResolveRequest) -> DisputeOut:

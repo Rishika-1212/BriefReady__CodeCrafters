@@ -1,3 +1,4 @@
+import { FreelancerProfileModal } from '../profile/FreelancerProfileModal';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Clock, ShieldCheck, Star } from 'lucide-react';
@@ -10,27 +11,52 @@ import { errorMessage, formatINR, timeAgo } from '../../lib/utils';
 import type { Ticket } from '../../types';
 import { budgetText } from './TicketCard';
 
+function formatRemaining(iso?: string | null): string | null {
+  if (!iso) return null;
+  const ms = new Date(iso).getTime() - Date.now();
+  if (ms <= 0) return 'Expired';
+  const hours = Math.ceil(ms / 3_600_000);
+  if (hours >= 24) {
+    const days = Math.floor(hours / 24);
+    const rem = hours % 24;
+    return rem > 0 ? `${days}d ${rem}h left` : `${days}d left`;
+  }
+  return `${hours}h left`;
+}
+
 export function ProposalReviewModal({ ticket, onClose, onAccepted }: { ticket: Ticket | null; onClose: () => void; onAccepted: () => void }) {
   const navigate = useNavigate();
   const toast = useToast();
   const { data, loading, error, reload } = useAsync(() => (ticket ? api.tickets.proposals(ticket.id) : Promise.resolve([])), [ticket?.id]);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<string | null>(null);
+  const [acceptError, setAcceptError] = useState<string | null>(null);
 
   const proposals = data ?? [];
   const lowest = proposals.length > 0 ? Math.min(...proposals.map((p) => p.price)) : 0;
   const fastest = proposals.length > 0 ? Math.min(...proposals.map((p) => p.timeline_days)) : 0;
-  const hasAccepted = proposals.some((p) => p.status === 'accepted');
+  const hasAccepted = proposals.some((p) => p.status === 'accepted' || p.status === 'accepted_pending_confirmation');
 
   const accept = async (id: string) => {
+    if (busyId !== null) return;
     setBusyId(id);
+    setAcceptError(null);
     try {
       const server = await api.tickets.acceptProposal(id);
-      toast.success('Proposal accepted. Your project server is ready.');
-      onAccepted();
-      onClose();
-      navigate(`/servers/${server.id}`);
+      if (server) {
+        toast.success('Proposal accepted. Your project server is ready.');
+        onAccepted();
+        onClose();
+        navigate(`/servers/${server.id}`);
+      } else {
+        toast.success('Proposal accepted. Awaiting freelancer confirmation.');
+        onAccepted();
+        reload();
+      }
     } catch (e) {
-      toast.error(errorMessage(e));
+      const msg = errorMessage(e, 'Could not accept proposal.');
+      setAcceptError(msg);
+      toast.error(msg);
     } finally {
       setBusyId(null);
     }
@@ -47,6 +73,7 @@ export function ProposalReviewModal({ ticket, onClose, onAccepted }: { ticket: T
     >
       {loading && !data && <LoadingBlock label="Loading proposals…" />}
       {error && <ErrorNotice message={error} onRetry={reload} />}
+      {acceptError && <ErrorNotice message={acceptError} />}
       {!loading && proposals.length === 0 && !error && (
         <EmptyState title="No proposals yet" body="Freelancers are reading your brief. Matching freelancers can also be invited from Find Freelancers." />
       )}
@@ -56,7 +83,7 @@ export function ProposalReviewModal({ ticket, onClose, onAccepted }: { ticket: T
             <div className="flex items-center gap-3">
               <Avatar name={p.freelancer_name} size={40} />
               <div className="min-w-0">
-                <p className="truncate text-sm font-bold">{p.freelancer_name}</p>
+                <button type="button" className="truncate text-left text-sm font-bold hover:text-forest hover:underline" onClick={() => setViewing(p.freelancer_id)}>{p.freelancer_name}</button>
                 <p className="flex items-center gap-2 text-xs text-muted">
                   {(p.reviews_count ?? p.review_count ?? 0) > 0 ? (
                     <span className="inline-flex items-center gap-1"><Star className="h-3 w-3 fill-[#E8A93A] text-[#E8A93A]" /> {Number(p.rating ?? p.rating_avg ?? 0).toFixed(1)} ({p.reviews_count ?? p.review_count ?? 0})</span>
@@ -85,8 +112,22 @@ export function ProposalReviewModal({ ticket, onClose, onAccepted }: { ticket: T
             <div className="mt-4">
               {p.status === 'accepted' ? (
                 <Pill tone="green" className="!px-3 !py-1.5 !text-xs">Accepted</Pill>
+              ) : p.status === 'accepted_pending_confirmation' ? (
+                <div className="space-y-1.5">
+                  <Pill tone="amber" className="!px-3 !py-1.5 !text-xs">
+                    Waiting for freelancer confirmation
+                    {formatRemaining(p.confirmation_expires_at) ? ` · ${formatRemaining(p.confirmation_expires_at)}` : ''}
+                  </Pill>
+                  <p className="text-[11px] text-muted">
+                    Read-only preview: {ticket?.title} · {formatINR(p.price)} · {p.timeline_days}d (workspace activates after freelancer confirms).
+                  </p>
+                </div>
+              ) : p.status === 'expired' ? (
+                <Pill tone="neutral" className="!px-3 !py-1.5 !text-xs">Expired (72h window elapsed)</Pill>
               ) : p.status === 'rejected' ? (
                 <Pill tone="neutral" className="!px-3 !py-1.5 !text-xs">Not selected</Pill>
+              ) : p.status !== 'pending' ? (
+                <Pill tone="neutral" className="!px-3 !py-1.5 !text-xs capitalize">{p.status}</Pill>
               ) : (
                 <Button className="w-full" loading={busyId === p.id} disabled={busyId !== null || hasAccepted} onClick={() => void accept(p.id)}>
                   Accept Proposal
@@ -96,6 +137,7 @@ export function ProposalReviewModal({ ticket, onClose, onAccepted }: { ticket: T
           </Card>
         ))}
       </div>
+      <FreelancerProfileModal freelancerId={viewing} onClose={() => setViewing(null)} />
     </Modal>
   );
 }

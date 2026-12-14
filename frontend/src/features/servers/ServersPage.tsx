@@ -13,10 +13,12 @@ import { VerifiedBrief } from '../../components/VerifiedBrief';
 import { ChatPanel } from '../chat/ChatPanel';
 import { subscribeServerUpdates } from '../chat/realtime';
 import { MilestonePanel } from '../milestones/MilestonePanel';
+import { PlanProgressCard } from '../plan/PlanProgressCard';
 import type { BriefVersion, Channel, Milestone, ProjectServer } from '../../types';
 
 const TOPICS: Record<Channel['kind'], string> = {
   general: 'Day-to-day project chat. Scope Guard watches for changes to the brief.',
+  progress: 'The approved plan, month-wise milestones and progress updates.',
   requirements: 'The verified brief, pinned and read-only.',
   deliverables: 'Upload files and builds here. Each one is tied to a milestone.',
   custom: 'A custom channel for this project.',
@@ -109,6 +111,8 @@ export default function ServersPage() {
   const { user, viewRole } = useAuth();
   const toast = useToast();
   const list = useAsync(() => api.servers.list(), []);
+  // The freelancer view only lists projects where the user is not the client.
+  const visible = (list.data ?? []).filter((s) => viewRole !== 'freelancer' || !user || (s.client_id ?? s.owner_id) !== user.id);
   const detail = useAsync<ProjectServer | null>(() => (serverId ? api.servers.get(serverId) : Promise.resolve(null)), [serverId]);
   const versions = useAsync<BriefVersion[]>(() => (serverId ? api.servers.briefVersions(serverId) : Promise.resolve([])), [serverId]);
   const [panelOpen, setPanelOpen] = useState(false);
@@ -144,7 +148,7 @@ export default function ServersPage() {
 
   if (!serverId) {
     if (list.loading && !list.data) return <div className="p-8"><LoadingBlock label="Opening your project servers…" /></div>;
-    if (list.data && list.data.length > 0) return <Navigate to={`/servers/${list.data[0].id}`} replace />;
+    if (visible.length > 0) return <Navigate to={`/servers/${visible[0].id}`} replace />;
     return (
       <div className="mx-auto max-w-xl px-6 py-16">
         <EmptyState
@@ -155,14 +159,14 @@ export default function ServersPage() {
               ? 'A private server is created automatically when you accept a freelancer proposal. It holds the pinned brief, chat, files and milestones.'
               : 'A private server opens here automatically once a client accepts your proposal. It holds the pinned brief, chat, deliverables and milestones.'
           }
-          action={<Button onClick={() => navigate('/tickets')}>{viewRole === 'client' ? 'Go to my tickets' : 'Browse open briefs'}</Button>}
+          action={<Button onClick={() => navigate(viewRole === 'client' ? '/tickets' : '/find-work')}>{viewRole === 'client' ? 'Go to my tickets' : 'Find work'}</Button>}
         />
       </div>
     );
   }
 
   const server = detail.data;
-  const servers = list.data ?? [];
+  const servers = visible;
 
   if (detail.loading && !server) {
     return (
@@ -214,7 +218,7 @@ export default function ServersPage() {
       await api.tickets.withdrawProposal(tkt.my_proposal.id);
       toast.success('Withdrew from project. Ticket reopened and server archived.');
       list.reload();
-      navigate('/tickets');
+      navigate(viewRole === 'client' ? '/tickets' : '/find-work');
     } catch (e) {
       toast.error(errorMessage(e, 'Could not withdraw from this project.'));
     } finally {
@@ -223,7 +227,9 @@ export default function ServersPage() {
   };
 
   const pinned =
-    channel.kind === 'requirements' ? (
+    channel.kind === 'progress' ? (
+      <PlanProgressCard server={server} viewRole={viewRole} onChanged={detail.reload} />
+    ) : channel.kind === 'requirements' ? (
       <div className="rounded-2xl border border-[#E6E0CC] bg-[#FBF8EE] p-5 shadow-soft">
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <span className="text-sm font-bold">📌 Pinned: Verified brief</span>

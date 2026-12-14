@@ -59,18 +59,28 @@ export function MilestonePanel({
 
   const [acting, setActing] = useState<string | null>(null);
   const [reviews, setReviews] = useState<Review[]>([]);
+  const [reviewsError, setReviewsError] = useState<string | null>(null);
+  const [reviewsReloadKey, setReviewsReloadKey] = useState(0);
   const [revOpen, setRevOpen] = useState(false);
 
   useEffect(() => {
     let alive = true;
+    setReviewsError(null);
     api.reviews
       .list(server.id)
-      .then((r) => alive && setReviews(r))
-      .catch(() => undefined);
+      .then((r) => {
+        if (!alive) return;
+        setReviews(r);
+        setReviewsError(null);
+      })
+      .catch((e: unknown) => {
+        if (!alive) return;
+        setReviewsError(errorMessage(e, 'Could not load reviews.'));
+      });
     return () => {
       alive = false;
     };
-  }, [server.id, server.status]);
+  }, [server.id, server.status, reviewsReloadKey]);
 
   const milestones = server.milestones ?? [];
   const totalCount = milestones.length;
@@ -354,7 +364,14 @@ export function MilestonePanel({
             </Button>
           )}
         </div>
-        {server.status !== 'completed' ? (
+        {reviewsError ? (
+          <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-coral/30 bg-coral/5 px-3 py-2 text-xs text-coral" role="alert">
+            <span>{reviewsError}</span>
+            <Button size="sm" variant="secondary" onClick={() => setReviewsReloadKey((k) => k + 1)}>
+              Retry
+            </Button>
+          </div>
+        ) : server.status !== 'completed' ? (
           <div className="mt-2 flex items-center gap-2 text-xs text-muted-soft">
             <Lock className="h-3.5 w-3.5" />
             <p>Reviews unlock once every deliverable milestone is accepted.</p>

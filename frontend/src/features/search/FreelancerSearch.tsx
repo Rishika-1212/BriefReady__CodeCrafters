@@ -9,6 +9,7 @@ import { Button, Card, EmptyState, ErrorNotice, LoadingBlock } from '../../compo
 import { useToast } from '../../components/ui/Toast';
 import type { Availability, FreelancerResult } from '../../types';
 import { FreelancerCard } from './FreelancerCard';
+import { FreelancerProfileModal } from '../profile/FreelancerProfileModal';
 
 const QUICK_SKILLS = ['React', 'Node.js', 'Flutter', 'Shopify', 'Python', 'Figma', 'Supabase', 'TypeScript', 'SEO', 'AWS'];
 const BUDGETS = [
@@ -23,7 +24,7 @@ export default function FreelancerSearch() {
   const { viewRole } = useAuth();
   const toast = useToast();
   const [params, setParams] = useSearchParams();
-  const ticketId = params.get('ticket') ?? '';
+  const ticketParam = params.get('ticket');
 
   const [q, setQ] = useState('');
   const [skills, setSkills] = useState<string[]>([]);
@@ -31,10 +32,13 @@ export default function FreelancerSearch() {
   const [availability, setAvailability] = useState<Availability | 'any'>('any');
   const [invited, setInvited] = useState<Set<string>>(new Set());
   const [inviting, setInviting] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<string | null>(null);
   const dq = useDebounced(q, 300);
 
   const myTickets = useAsync(() => (viewRole === 'client' ? api.tickets.list({ mine: true }) : Promise.resolve([])), [viewRole]);
   const selectable = (myTickets.data ?? []).filter((t) => t.status === 'open' || t.status === 'draft');
+  // A client searches for freelancers for one of their projects, so start on the first one. "none" opts out.
+  const ticketId = ticketParam === 'none' ? '' : (ticketParam ?? (viewRole === 'client' && myTickets.data ? (selectable[0]?.id ?? '') : ''));
 
   const { data, loading, error, reload } = useAsync<FreelancerResult[]>(async () => {
     if (ticketId) return api.tickets.matches(ticketId);
@@ -51,6 +55,16 @@ export default function FreelancerSearch() {
     if (dq) list = list.filter((f) => `${f.name} ${f.headline} ${f.skills.join(' ')}`.toLowerCase().includes(dq.toLowerCase()));
     return list;
   }, [data, ticketId, budgetMax, availability, skills, dq]);
+
+  // How well each freelancer fits the chosen project: the share of the project's skills they have.
+  const fitFor = (f: FreelancerResult): { level: 'best' | 'good'; label: string } | null => {
+    const wanted = (activeTicket?.skills ?? []).map((s) => s.toLowerCase());
+    if (!ticketId || wanted.length === 0) return null;
+    const have = new Set(f.skills.map((s) => s.toLowerCase()));
+    const hit = wanted.filter((s) => have.has(s)).length;
+    if (hit === 0) return null;
+    return hit / wanted.length >= 0.6 ? { level: 'best', label: `Best fit · ${hit}/${wanted.length} skills` } : { level: 'good', label: `Partial fit · ${hit}/${wanted.length} skills` };
+  };
 
   const toggleSkill = (s: string) => setSkills((cur) => (cur.includes(s) ? cur.filter((x) => x !== s) : [...cur, s]));
   const hasFilters = Boolean(q || skills.length || budgetMax || availability !== 'any');
@@ -79,19 +93,18 @@ export default function FreelancerSearch() {
         {viewRole === 'client' && selectable.length > 0 && (
           <div className="flex flex-wrap items-center gap-3 rounded-xl bg-sage px-4 py-3">
             <Sparkles className="h-4 w-4 text-forest" />
-            <label htmlFor="ticket-match" className="text-sm font-semibold">Match for ticket</label>
+            <label htmlFor="ticket-match" className="text-sm font-semibold">Find freelancers for project</label>
             <select
               id="ticket-match"
               className="field !h-9 !w-auto min-w-[220px] !py-1.5"
               value={ticketId}
               onChange={(e) => {
                 const next = new URLSearchParams(params);
-                if (e.target.value) next.set('ticket', e.target.value);
-                else next.delete('ticket');
+                next.set('ticket', e.target.value || 'none');
                 setParams(next, { replace: true });
               }}
             >
-              <option value="">None, search everyone</option>
+              <option value="">No project: search everyone</option>
               {selectable.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
             </select>
             {activeTicket && <span className="text-xs text-muted">Ranked against this ticket’s skills and deliverables.</span>}
@@ -142,10 +155,11 @@ export default function FreelancerSearch() {
         {results.length > 0 && <p className="mb-3 text-xs text-muted">{results.length} freelancer{results.length === 1 ? '' : 's'}{ticketId ? ' ranked for this ticket' : ''}. New talent is guaranteed visibility at positions 4 and 8.</p>}
         <div className={cn('grid gap-4 lg:grid-cols-2', loading && data && 'opacity-60 transition-opacity')}>
           {results.map((f) => (
-            <FreelancerCard key={f.id} f={f} onInvite={ticketId ? () => void invite(f) : undefined} inviting={inviting === f.id} invited={invited.has(f.id)} />
+            <FreelancerCard key={f.id} f={f} fit={fitFor(f)} onView={() => setViewing(f.id)} onInvite={ticketId ? () => void invite(f) : undefined} inviting={inviting === f.id} invited={invited.has(f.id)} />
           ))}
         </div>
       </div>
+      <FreelancerProfileModal freelancerId={viewing} onClose={() => setViewing(null)} />
     </div>
   );
 }

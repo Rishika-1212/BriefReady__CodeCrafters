@@ -113,3 +113,76 @@ async def test_update_reply_cached_separately(ai):
     b = await service.update_reply("raw request text", "reply one", prev)
     c = await service.update_reply("raw request text", "reply two", prev)
     assert (a[1], b[1], c[1]) == (False, True, False) and fake.update_calls == 2
+
+
+async def test_delete_brief_owner_only_and_404(monkeypatch):
+    from uuid import uuid4
+    from fastapi import HTTPException
+
+    owner_id = uuid4()
+    other_id = uuid4()
+    brief_id = uuid4()
+    briefs = {brief_id: owner_id}
+
+    async def fake_fetchval(sql, bid, uid):
+        assert "delete from briefs" in sql.lower()
+        if briefs.get(bid) == uid:
+            del briefs[bid]
+            return bid
+        return None
+
+    monkeypatch.setattr(service.db, "fetchval", fake_fetchval)
+
+    # Another user cannot delete the owner's brief
+    with pytest.raises(HTTPException) as exc_info:
+        await service.delete_brief(brief_id, other_id)
+    assert exc_info.value.status_code == 404
+    assert brief_id in briefs
+
+    # Owner can delete their own brief
+    await service.delete_brief(brief_id, owner_id)
+    assert brief_id not in briefs
+
+    # Deleting a non-existent brief returns 404
+    with pytest.raises(HTTPException) as exc_info2:
+        await service.delete_brief(brief_id, owner_id)
+    assert exc_info2.value.status_code == 404
+
+
+def test_delete_brief_route_auth_and_status(monkeypatch):
+    from uuid import uuid4
+    from fastapi.testclient import TestClient
+    from app.core.auth import AuthUser, current_user
+    from app.main import create_app
+
+    owner_id = uuid4()
+    other_id = uuid4()
+    brief_id = uuid4()
+    briefs = {brief_id: owner_id}
+
+    async def fake_fetchval(sql, bid, uid):
+        if briefs.get(bid) == uid:
+            del briefs[bid]
+            return bid
+        return None
+
+    monkeypatch.setattr(service.db, "fetchval", fake_fetchval)
+    app = create_app()
+    client = TestClient(app)
+
+    # Unauthenticated request is rejected
+    unauth = client.delete(f"/api/v1/briefs/{brief_id}")
+    assert unauth.status_code in (401, 403)
+    assert brief_id in briefs
+
+    # Another authenticated user gets 404 and cannot delete
+    app.dependency_overrides[current_user] = lambda: AuthUser(id=other_id, email="other@example.com", role="client")
+    res_other = client.delete(f"/api/v1/briefs/{brief_id}")
+    assert res_other.status_code == 404
+    assert brief_id in briefs
+
+    # Owner gets 204 and brief is removed
+    app.dependency_overrides[current_user] = lambda: AuthUser(id=owner_id, email="owner@example.com", role="client")
+    res_owner = client.delete(f"/api/v1/briefs/{brief_id}")
+    assert res_owner.status_code == 204
+    assert brief_id not in briefs

@@ -1,7 +1,14 @@
 import { mock } from './mockFallback';
 import { countItems } from './analysis';
 import { supabase } from './supabase';
+import { assertApiModeAllowed } from './apiModeGuard';
 import type {
+  AdminClientDetail,
+  AdminClientSummary,
+  AdminFreelancerDetail,
+  AdminFreelancerSummary,
+  AdminListParams,
+  AdminPage,
   Brief,
   BriefItem,
   BriefPatch,
@@ -10,11 +17,24 @@ import type {
   Channel,
   Dispute,
   DisputeResolution,
+  MyReport,
+  AdminWarning,
+  UserWarning,
+  WarningInput,
+  ReportInput,
+  ReportPerson,
+  ReportProject,
+  FreelancerJob,
+  FreelancerProfile,
+  PublicFreelancerProfile,
   FreelancerResult,
   FreelancerSearchParams,
   ItemStatus,
   Message,
   Milestone,
+  PlanAssets,
+  PlanSaveInput,
+  ProjectPlan,
   ProjectServer,
   Proposal,
   ProposalDraft,
@@ -38,6 +58,10 @@ export function setGuestDemoMode(enabled: boolean): void {
   modeListeners.forEach((listener) => listener());
 }
 
+export { assertApiModeAllowed };
+
+assertApiModeAllowed(import.meta.env);
+
 export function isMockMode(): boolean {
   return !API_BASE_URL || guestDemoMode;
 }
@@ -57,11 +81,49 @@ export function subscribeApiMode(listener: () => void): () => void {
 export class ApiError extends Error {
   status: number;
   detail: string;
-  constructor(status: number, detail: string) {
+  /** Seconds until a rate-limited (429) request may be retried, from the `Retry-After` header. */
+  retryAfter: number | null;
+  constructor(status: number, detail: string, retryAfter: number | null = null) {
     super(detail);
     this.status = status;
     this.detail = detail;
+    this.retryAfter = retryAfter;
   }
+}
+
+/** `Retry-After` is either delay-seconds or an HTTP date. */
+export function parseRetryAfter(value: string | null): number | null {
+  if (!value) return null;
+  const secs = Number(value);
+  if (Number.isFinite(secs)) return Math.max(0, Math.ceil(secs));
+  const at = Date.parse(value);
+  return Number.isNaN(at) ? null : Math.max(0, Math.ceil((at - Date.now()) / 1000));
+}
+
+/** A one-time, server-authorized upload slot in Supabase Storage (see backend uploads module). */
+export interface UploadTicket {
+  bucket: string;
+  path: string;
+  token: string;
+  signed_url: string;
+  expires_in: number;
+  max_bytes: number;
+}
+
+/** Raised by the admin directory in demo mode, where there are no real accounts to list. */
+export class DirectoryUnavailableError extends Error {
+  constructor() {
+    super('The client and freelancer directory needs the live backend. Demo mode has no real accounts.');
+  }
+}
+
+function directoryQuery({ q, page, pageSize }: AdminListParams): string {
+  const qs = new URLSearchParams();
+  if (q?.trim()) qs.set('q', q.trim());
+  if (page && page > 1) qs.set('page', String(page));
+  if (pageSize) qs.set('page_size', String(pageSize));
+  const s = qs.toString();
+  return s ? `?${s}` : '';
 }
 
 export function errorMessage(err: unknown, fallback = 'Something went wrong. Please try again.'): string {
@@ -81,14 +143,24 @@ async function authHeaders(): Promise<Record<string, string>> {
   return headers;
 }
 
-async function http<T>(method: string, path: string, body?: unknown): Promise<T> {
+function defaultStatusMessage(status: number): string {
+  if (status === 401) return 'Your session has expired. Please sign in again.';
+  if (status === 403) return 'You do not have permission to perform this action.';
+  if (status === 404) return 'The requested resource was not found.';
+  if (status === 409) return 'This action conflicts with the current state. Please refresh and try again.';
+  if (status === 422) return 'Please check your input and try again.';
+  if (status >= 500) return 'Server error. Please try again later.';
+  return `Request failed (${status})`;
+}
+
+async function http<T>(method: string, path: string, body?: unknown, extraHeaders?: Record<string, string>): Promise<T> {
   const res = await fetch(`${API_BASE_URL}${path}`, {
     method,
-    headers: await authHeaders(),
+    headers: { ...(await authHeaders()), ...extraHeaders },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   if (!res.ok) {
-    let detail = `Request failed (${res.status})`;
+    let detail = defaultStatusMessage(res.status);
     try {
       const data = await res.json();
       if (typeof data?.detail === 'string') detail = data.detail;
@@ -98,7 +170,11 @@ async function http<T>(method: string, path: string, body?: unknown): Promise<T>
     } catch {
       /* ignore non-JSON errors */
     }
-    throw new ApiError(res.status, detail);
+    const retryAfter = res.status === 429 ? parseRetryAfter(res.headers.get('Retry-After')) : null;
+    if (res.status === 429 && detail.startsWith('Request failed')) {
+      detail = retryAfter ? `Too many requests. Please try again in ${retryAfter} seconds.` : 'Too many requests. Please slow down.';
+    }
+    throw new ApiError(res.status, detail, retryAfter);
   }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
@@ -323,6 +399,32 @@ function normalizeFreelancer(raw: Record<string, unknown>): FreelancerResult {
   };
 }
 
+function normalizePlan(raw: Record<string, unknown>): ProjectPlan {
+  const p = raw as unknown as ProjectPlan;
+  return {
+    ...p,
+    months: Array.isArray(p.months) ? p.months : [],
+    final_cost: Number(p.final_cost ?? p.cost?.total ?? 0),
+    plan_note: p.plan_note ?? '',
+    cost_note: p.cost_note ?? '',
+    client_feedback: p.client_feedback ?? null,
+    assets: p.assets ?? null,
+    submitted_at: p.submitted_at ?? null,
+    decided_at: p.decided_at ?? null,
+  };
+}
+
+function normalizeJob(raw: Record<string, unknown>): FreelancerJob {
+  const proposal = normalizeProposal(raw.proposal as Record<string, unknown>);
+  const ticket = normalizeTicket({ ...(raw.ticket as Record<string, unknown>), my_proposal: proposal });
+  return {
+    ticket,
+    proposal,
+    server_id: (raw.server_id ?? ticket.server_id ?? null) as string | null,
+    other_applicants: Number(raw.other_applicants ?? Math.max(0, ticket.proposals_count - 1)),
+  };
+}
+
 export const api = {
   briefs: {
     async list(): Promise<Brief[]> {
@@ -345,6 +447,10 @@ export const api = {
     async update(id: string, patch: BriefPatch): Promise<Brief> {
       if (isMockMode()) return mock.briefs.update(id, patch);
       return normalizeBrief(await http<Record<string, unknown>>('PATCH', `/api/v1/briefs/${id}`, patch));
+    },
+    async delete(id: string): Promise<void> {
+      if (isMockMode()) return mock.briefs.delete(id);
+      await http<void>('DELETE', `/api/v1/briefs/${id}`);
     },
   },
 
@@ -408,10 +514,19 @@ export const api = {
       if (isMockMode()) return mock.tickets.submitProposal(id, input);
       return normalizeProposal(await http<Record<string, unknown>>('POST', `/api/v1/tickets/${id}/proposals`, input));
     },
-    async acceptProposal(proposalId: string): Promise<ProjectServer> {
+    async acceptProposal(proposalId: string): Promise<ProjectServer | null> {
       if (isMockMode()) return mock.tickets.acceptProposal(proposalId);
-      const res = await http<{ server_id: string }>('POST', `/api/v1/proposals/${proposalId}/accept`);
+      const res = await http<{ server_id?: string | null }>('POST', `/api/v1/proposals/${proposalId}/accept`);
+      return res.server_id ? api.servers.get(res.server_id) : null;
+    },
+    async confirmProposal(proposalId: string): Promise<ProjectServer> {
+      if (isMockMode()) return mock.tickets.confirmProposal(proposalId);
+      const res = await http<{ server_id: string }>('POST', `/api/v1/proposals/${proposalId}/confirm`);
       return api.servers.get(res.server_id);
+    },
+    declineProposal(proposalId: string): Promise<{ proposal_id: string; status: string }> {
+      if (isMockMode()) return mock.tickets.declineProposal(proposalId);
+      return http('POST', `/api/v1/proposals/${proposalId}/decline`);
     },
     withdrawProposal(proposalId: string): Promise<{ proposal_id: string; ticket_id: string; ticket_status: string; server_archived: boolean }> {
       if (isMockMode()) return mock.tickets.withdrawProposal(proposalId);
@@ -436,6 +551,73 @@ export const api = {
     ): Promise<Dispute> {
       if (isMockMode()) return mock.admin.resolveDispute(disputeId, resolution, note);
       return http<Dispute>('POST', `/api/v1/admin/disputes/${disputeId}/resolve`, { resolution, note });
+    },
+    /** General reports only: mark under review / resolve / dismiss and keep internal notes. */
+    reviewReport(reportId: string, update: { status?: 'under_review' | 'resolved' | 'dismissed'; admin_notes?: string }): Promise<Dispute> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<Dispute>('PATCH', `/api/v1/admin/reports/${encodeURIComponent(reportId)}`, update);
+    },
+    /** Issue an official warning to the reported user. `idempotencyKey` makes retries / double clicks create one record. */
+    issueWarning(input: WarningInput, idempotencyKey: string): Promise<AdminWarning> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<AdminWarning>('POST', '/api/v1/admin/warnings', input, { 'Idempotency-Key': idempotencyKey });
+    },
+    warnings(userId?: string): Promise<AdminWarning[]> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<AdminWarning[]>('GET', `/api/v1/admin/warnings${userId ? `?user_id=${encodeURIComponent(userId)}` : ''}`);
+    },
+    // Platform directory: live data only. Demo mode has no real accounts, so nothing is invented.
+    clients(params: AdminListParams = {}): Promise<AdminPage<AdminClientSummary>> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<AdminPage<AdminClientSummary>>('GET', `/api/v1/admin/clients${directoryQuery(params)}`);
+    },
+    client(clientId: string): Promise<AdminClientDetail> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<AdminClientDetail>('GET', `/api/v1/admin/clients/${encodeURIComponent(clientId)}`);
+    },
+    freelancers(params: AdminListParams = {}): Promise<AdminPage<AdminFreelancerSummary>> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<AdminPage<AdminFreelancerSummary>>('GET', `/api/v1/admin/freelancers${directoryQuery(params)}`);
+    },
+    freelancer(freelancerId: string): Promise<AdminFreelancerDetail> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<AdminFreelancerDetail>('GET', `/api/v1/admin/freelancers/${encodeURIComponent(freelancerId)}`);
+    },
+    /** Permanently deletes a client or freelancer account (live API only; the server refuses admins, yourself and users with active projects). */
+    deleteUser(userId: string): Promise<void> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<void>('DELETE', `/api/v1/admin/users/${encodeURIComponent(userId)}`);
+    },
+  },
+
+  /** Report Dispute (client <-> freelancer, or to the admin team). Live API only: demo mode has no real users. */
+  warnings: {
+    /** Warnings sent to the signed-in user by the admin team, newest first. */
+    mine(): Promise<UserWarning[]> {
+      if (isMockMode()) return Promise.resolve([]);
+      return http<UserWarning[]>('GET', '/api/v1/warnings/mine');
+    },
+    markRead(id: string): Promise<UserWarning> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<UserWarning>('PATCH', `/api/v1/warnings/${encodeURIComponent(id)}/read`);
+    },
+  },
+  reports: {
+    people(q: string): Promise<ReportPerson[]> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<ReportPerson[]>('GET', `/api/v1/reports/people?q=${encodeURIComponent(q)}`);
+    },
+    projects(withUser?: string | null): Promise<ReportProject[]> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<ReportProject[]>('GET', `/api/v1/reports/projects${withUser ? `?with_user=${encodeURIComponent(withUser)}` : ''}`);
+    },
+    submit(input: ReportInput): Promise<MyReport> {
+      if (isMockMode()) return Promise.reject(new DirectoryUnavailableError());
+      return http<MyReport>('POST', '/api/v1/reports', input);
+    },
+    mine(): Promise<MyReport[]> {
+      if (isMockMode()) return Promise.resolve([]);
+      return http<MyReport[]>('GET', '/api/v1/reports/mine');
     },
   },
 
@@ -567,6 +749,79 @@ export const api = {
     create(serverId: string, input: { rating: number; comment: string }): Promise<Review> {
       if (isMockMode()) return mock.reviews.create(serverId, input);
       return http<Review>('POST', `/api/v1/servers/${serverId}/reviews`, input);
+    },
+  },
+
+  /** Live mode only: the API checks membership, size, type, rate limit and quota before Storage accepts bytes. */
+  uploads: {
+    authorize(serverId: string, file: { filename: string; size: number; content_type: string }): Promise<UploadTicket> {
+      return http<UploadTicket>('POST', `/api/v1/servers/${serverId}/uploads`, file);
+    },
+    discard(serverId: string, path: string): Promise<void> {
+      return http<void>('DELETE', `/api/v1/servers/${serverId}/uploads?path=${encodeURIComponent(path)}`);
+    },
+  },
+
+  profile: {
+    /** My own marketplace profile. Clients discover freelancers from it. */
+    async get(): Promise<FreelancerProfile> {
+      if (isMockMode()) return mock.profile.get();
+      return http<FreelancerProfile>('GET', '/api/v1/me/freelancer-profile');
+    },
+    async save(input: Partial<FreelancerProfile>): Promise<FreelancerProfile> {
+      if (isMockMode()) return mock.profile.save(input);
+      return http<FreelancerProfile>('PUT', '/api/v1/me/freelancer-profile', input);
+    },
+    /** Any freelancer's full profile, for clients. */
+    async of(id: string): Promise<PublicFreelancerProfile> {
+      if (isMockMode()) return mock.profile.of(id);
+      return http<PublicFreelancerProfile>('GET', `/api/v1/freelancers/${id}/profile`);
+    },
+  },
+
+  freelancer: {
+    /** Every ticket I applied to (pending, accepted, not selected), newest first. */
+    async jobs(): Promise<FreelancerJob[]> {
+      if (isMockMode()) return mock.freelancer.jobs();
+      const rows = await http<Record<string, unknown>[]>('GET', '/api/v1/freelancer/jobs');
+      return rows.map(normalizeJob);
+    },
+  },
+
+  plans: {
+    /** Creates the #progress channel on servers that predate it. Safe to call repeatedly. */
+    async ensureChannels(serverId: string): Promise<void> {
+      if (isMockMode()) return mock.plans.ensureChannels(serverId);
+      await http('POST', `/api/v1/servers/${serverId}/plan/channels`);
+    },
+    async get(serverId: string): Promise<ProjectPlan | null> {
+      if (isMockMode()) return mock.plans.get(serverId);
+      const raw = await http<Record<string, unknown> | null>('GET', `/api/v1/servers/${serverId}/plan`);
+      return raw ? normalizePlan(raw) : null;
+    },
+    async generate(serverId: string): Promise<ProjectPlan> {
+      if (isMockMode()) return mock.plans.generate(serverId);
+      return normalizePlan(await http<Record<string, unknown>>('POST', `/api/v1/servers/${serverId}/plan/generate`));
+    },
+    async save(serverId: string, input: PlanSaveInput): Promise<ProjectPlan> {
+      if (isMockMode()) return mock.plans.save(serverId, input);
+      return normalizePlan(await http<Record<string, unknown>>('PUT', `/api/v1/servers/${serverId}/plan`, input));
+    },
+    async submit(serverId: string, input: PlanSaveInput): Promise<ProjectPlan> {
+      if (isMockMode()) return mock.plans.submit(serverId, input);
+      return normalizePlan(await http<Record<string, unknown>>('POST', `/api/v1/servers/${serverId}/plan/submit`, input));
+    },
+    async respond(serverId: string, action: 'accept' | 'request_changes', feedback: string): Promise<ProjectPlan> {
+      if (isMockMode()) return mock.plans.respond(serverId, action, feedback);
+      return normalizePlan(await http<Record<string, unknown>>('POST', `/api/v1/servers/${serverId}/plan/respond`, { action, feedback }));
+    },
+    async generateAssets(serverId: string): Promise<PlanAssets> {
+      if (isMockMode()) return mock.plans.generateAssets(serverId);
+      return http<PlanAssets>('POST', `/api/v1/servers/${serverId}/plan/assets`);
+    },
+    async improvePrompt(serverId: string, text: string): Promise<PlanAssets['prompt']> {
+      if (isMockMode()) return mock.plans.improvePrompt(serverId, text);
+      return http<PlanAssets['prompt']>('POST', `/api/v1/servers/${serverId}/plan/prompt`, { text });
     },
   },
 };

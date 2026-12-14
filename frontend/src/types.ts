@@ -196,7 +196,9 @@ export interface Proposal {
   timeline_days: number;
   note: string;
   assumptions?: string[];
-  status: 'pending' | 'accepted' | 'rejected' | 'withdrawn';
+  status: 'pending' | 'accepted_pending_confirmation' | 'accepted' | 'rejected' | 'withdrawn' | 'expired';
+  accepted_at?: string | null;
+  confirmation_expires_at?: string | null;
   created_at: string;
   rating: number;
   rating_avg?: number | null;
@@ -225,7 +227,7 @@ export interface ProposalDraft {
   degraded?: boolean;
 }
 
-export type ChannelKind = 'general' | 'requirements' | 'deliverables' | 'custom';
+export type ChannelKind = 'general' | 'progress' | 'requirements' | 'deliverables' | 'custom';
 
 export interface Channel {
   id: string;
@@ -409,16 +411,457 @@ export interface Review {
 
 export type DisputeResolution = 'resume' | 'complete' | 'cancel';
 
+export type ReportStatus = 'open' | 'under_review' | 'resolved' | 'dismissed';
+
+/** A row of the admin dispute queue: a project dispute (default) or a general report (`kind: 'general'`). */
 export interface Dispute {
   id: string;
-  ticket_id: string;
+  /** Absent on older/demo data, which are always project disputes. */
+  kind?: 'project' | 'general';
+  /** Null for a general report that isn't about a project. */
+  ticket_id: string | null;
+  ticket_title?: string | null;
   server_id: string | null;
-  raised_by: string;
+  raised_by: string | null;
   reason: string;
-  status: 'open' | 'resolved';
+  status: ReportStatus;
+  reporter_name?: string | null;
+  reporter_role?: string | null;
+  reported_target?: 'user' | 'admin' | null;
+  reported_user_id?: string | null;
+  reported_name?: string | null;
+  reported_role?: string | null;
+  admin_notes?: string | null;
   resolution: DisputeResolution | null;
   resolution_note: string | null;
   resolved_by: string | null;
   resolved_at: string | null;
   created_at: string;
+}
+
+/* ───────── Admin warnings (POST /api/v1/admin/warnings, GET /api/v1/warnings/mine) ───────── */
+
+/** What the recipient sees: no internal note, no issuing admin, no reporter. */
+export interface UserWarning {
+  id: string;
+  title: string;
+  message: string;
+  is_read: boolean;
+  created_at: string;
+  read_at: string | null;
+  reference: string | null;
+  ticket_id: string | null;
+  ticket_title: string | null;
+}
+
+export interface AdminWarning {
+  id: string;
+  user_id: string;
+  user_name: string | null;
+  user_role: string | null;
+  report_id: string | null;
+  dispute_id: string | null;
+  source_kind: 'general' | 'project' | null;
+  ticket_id: string | null;
+  ticket_title: string | null;
+  issued_by: string | null;
+  issued_by_name: string | null;
+  title: string;
+  message: string;
+  admin_note: string | null;
+  is_read: boolean;
+  created_at: string;
+  read_at: string | null;
+}
+
+export interface WarningInput {
+  report_id?: string;
+  dispute_id?: string;
+  user_id: string;
+  title: string;
+  message: string;
+  admin_note?: string;
+}
+
+/* ───────── Report Dispute (POST /api/v1/reports) ───────── */
+
+export interface ReportPerson {
+  id: string;
+  name: string;
+  role: 'client' | 'freelancer';
+  email_hint: string | null;
+}
+
+export interface ReportProject {
+  id: string;
+  title: string;
+  status: string;
+  counterpart_id: string | null;
+  counterpart_name: string | null;
+}
+
+export interface ReportInput {
+  target_type: 'user' | 'admin';
+  reported_user_id: string | null;
+  ticket_id: string | null;
+  reason: string;
+}
+
+export interface MyReport {
+  id: string;
+  reported_target: 'user' | 'admin';
+  reported_user_id: string | null;
+  reported_name: string | null;
+  reported_role: string | null;
+  ticket_id: string | null;
+  ticket_title: string | null;
+  reason: string;
+  status: ReportStatus;
+  created_at: string;
+}
+
+/* ───────── Admin platform directory (GET /api/v1/admin/clients|freelancers) ───────── */
+
+export interface AdminPage<T> {
+  items: T[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface AdminListParams {
+  q?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+interface AdminPerson {
+  id: string;
+  name: string;
+  email: string | null;
+  avatar_url: string | null;
+  created_at: string;
+}
+
+export interface AdminClientSummary extends AdminPerson {
+  tickets_posted: number;
+  projects_total: number;
+  projects_completed: number;
+  projects_active: number;
+  disputes_count: number;
+}
+
+export interface AdminCollaborator {
+  id: string;
+  name: string;
+  avatar_url: string | null;
+  projects_count: number;
+  completed_count: number;
+  last_project_at: string;
+}
+
+export interface AdminClientTicket extends AdminProjectDispute {
+  id: string;
+  title: string;
+  status: string;
+  created_at: string;
+  published_at: string | null;
+  completed_at: string | null;
+  budget_min: number | string;
+  budget_max: number | string;
+  agreed_price: number | string | null;
+  proposals_count: number;
+  server_id: string | null;
+  server_status: string | null;
+  freelancer_id: string | null;
+  freelancer_name: string | null;
+  client_name?: string | null;
+}
+
+export interface AdminDisputeRef {
+  id: string;
+  ticket_id: string;
+  ticket_title: string;
+  status: 'open' | 'resolved';
+  resolution: DisputeResolution | null;
+  reason: string;
+  created_at: string;
+  resolved_at?: string | null;
+  raised_by?: string | null;
+  raised_by_name?: string | null;
+  raised_by_role?: string | null;
+  other_party_name?: string | null;
+  /** Whether the viewed user raised the dispute or it was raised against them. */
+  direction?: 'raised_by_user' | 'against_user';
+}
+
+/** Dispute summary attached to a project row of a user's profile (all optional: older API responses omit them). */
+export interface AdminProjectDispute {
+  is_disputed?: boolean;
+  dispute_id?: string | null;
+  dispute_status?: 'open' | 'resolved' | null;
+  dispute_reason?: string | null;
+  dispute_resolution?: DisputeResolution | null;
+  dispute_raised_at?: string | null;
+  disputes_total?: number;
+}
+
+/** A general report (not a project dispute) the user submitted or received. */
+export interface AdminUserReport {
+  id: string;
+  direction: 'received' | 'submitted';
+  category: string;
+  status: 'open' | 'under_review' | 'resolved' | 'dismissed';
+  reason: string;
+  created_at: string;
+  reporter_name: string | null;
+  reporter_role: string | null;
+  reported_name: string | null;
+  reported_role: string | null;
+  ticket_id: string | null;
+  ticket_title: string | null;
+}
+
+export interface AdminDisputeStats {
+  /** Distinct projects with any dispute (open or resolved) or currently disputed. */
+  projects_disputed: number;
+  disputes_open?: number;
+  disputes_resolved?: number;
+  reports_received?: number;
+  reports_submitted?: number;
+}
+
+export interface AdminClientDetail extends AdminPerson {
+  reports?: AdminUserReport[];
+  warnings?: AdminWarning[];
+  stats: AdminDisputeStats & {
+    tickets_total: number;
+    tickets_posted: number;
+    tickets_draft: number;
+    tickets_open: number;
+    tickets_cancelled: number;
+    projects_total: number;
+    projects_active: number;
+    projects_completed: number;
+    disputes_count: number;
+  };
+  tickets: AdminClientTicket[];
+  freelancers: AdminCollaborator[];
+  disputes: AdminDisputeRef[];
+}
+
+export interface AdminFreelancerSummary extends AdminPerson {
+  headline: string | null;
+  skills: string[];
+  proposals_count: number;
+  projects_completed: number;
+  projects_active: number;
+  rating: number | null;
+  review_count: number;
+}
+
+export interface AdminFreelancerProject extends AdminProjectDispute {
+  freelancer_id?: string | null;
+  freelancer_name?: string | null;
+  server_id: string;
+  ticket_id: string;
+  title: string;
+  server_status: string;
+  ticket_status: string;
+  agreed_price: number | string;
+  client_id: string;
+  client_name: string;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export interface AdminFreelancerProposal {
+  id: string;
+  ticket_id: string;
+  ticket_title: string;
+  ticket_status: string;
+  client_name: string;
+  price: number | string;
+  timeline_days: number;
+  status: string;
+  created_at: string;
+}
+
+export interface AdminFreelancerDetail extends AdminPerson {
+  warnings?: AdminWarning[];
+  disputes?: AdminDisputeRef[];
+  reports?: AdminUserReport[];
+  has_freelancer_profile: boolean;
+  headline: string | null;
+  bio: string | null;
+  skills: string[];
+  location: string | null;
+  availability: string | null;
+  portfolio_url: string | null;
+  github_url: string | null;
+  min_project_budget: number | string | null;
+  max_project_budget: number | string | null;
+  last_active_at: string | null;
+  stats: AdminDisputeStats & {
+    proposals_total: number;
+    proposals_pending: number;
+    proposals_accepted: number;
+    proposals_rejected: number;
+    proposals_withdrawn: number;
+    projects_total: number;
+    projects_active: number;
+    projects_completed: number;
+    rating: number | null;
+    review_count: number;
+  };
+  projects: AdminFreelancerProject[];
+  proposals: AdminFreelancerProposal[];
+  clients: AdminCollaborator[];
+  past_projects: Array<{ id: string; title: string; brief_summary: string; completed_at: string | null }>;
+}
+
+/* ───────── Freelancer: jobs, plans, build assets ───────── */
+
+/** A ticket the freelancer has applied to, with the state of their own proposal. */
+export interface FreelancerJob {
+  ticket: Ticket;
+  proposal: Proposal;
+  server_id: string | null;
+  /** Other freelancers who applied to the same ticket (excludes the caller). */
+  other_applicants: number;
+}
+
+export type PlanStatus = 'draft' | 'pending_client' | 'accepted' | 'changes_requested';
+
+export interface PlanSummaryItem {
+  id: string;
+  title: string;
+  detail: string;
+}
+
+export interface PlanSummary {
+  headline: string;
+  confirmed: PlanSummaryItem[];
+  unclear: PlanSummaryItem[];
+  missing: PlanSummaryItem[];
+  deliverables: PlanSummaryItem[];
+}
+
+export interface PlanTask {
+  id: string;
+  title: string;
+  hours: number;
+}
+
+export interface PlanMilestone {
+  id: string;
+  title: string;
+  due_date: string;
+  deliverable_id?: string | null;
+}
+
+export interface PlanMonth {
+  month: number;
+  title: string;
+  focus: string;
+  start_date: string;
+  end_date: string;
+  tasks: PlanTask[];
+  milestones: PlanMilestone[];
+}
+
+export interface PlanCost {
+  hourly_rate: number;
+  hours: number;
+  subtotal: number;
+  contingency_pct: number;
+  contingency: number;
+  /** System estimate (rounded). */
+  total: number;
+  per_month: Array<{ month: number; hours: number; amount: number }>;
+}
+
+export interface DiagramNode {
+  id: string;
+  label: string;
+  layer: number;
+}
+export interface PlanDiagram {
+  id: string;
+  title: string;
+  description: string;
+  nodes: DiagramNode[];
+  edges: Array<{ from: string; to: string; label?: string }>;
+}
+
+export interface PlanAssets {
+  diagrams: PlanDiagram[];
+  prompt: { text: string; improved: boolean; changes: string[]; original?: string | null };
+  prototype: { title: string; idea: string; screens: string[]; interactions: string[] };
+}
+
+export interface ProjectPlan {
+  id: string;
+  server_id: string;
+  version: number;
+  status: PlanStatus;
+  summary: PlanSummary;
+  months: PlanMonth[];
+  cost: PlanCost;
+  /** The price the freelancer is asking. Defaults to `cost.total`. */
+  final_cost: number;
+  /** Structure the first generated version had: [[task title, hours], ...] per month. Used to detect edits. */
+  baseline: { months: Array<Array<[string, number]>>; total_cost: number };
+  plan_note: string;
+  cost_note: string;
+  client_feedback: string | null;
+  assets: PlanAssets | null;
+  created_at: string;
+  updated_at: string;
+  submitted_at: string | null;
+  decided_at: string | null;
+}
+
+export interface PlanSaveInput {
+  months: PlanMonth[];
+  final_cost: number | null;
+  plan_note: string;
+  cost_note: string;
+}
+
+export interface EducationEntry { institution: string; degree: string; years: string; details: string }
+export interface ExperienceEntry { company: string; role: string; period: string; details: string }
+export interface ActivityEntry { title: string; details: string }
+export interface CertificateEntry { title: string; link: string }
+export interface ProjectLinkEntry { title: string; url: string }
+
+/** A freelancer's resume-style profile. Entered once at sign-up (no file upload) and shown to clients. */
+export interface FreelancerProfile {
+  display_name: string;
+  headline: string;
+  bio: string;
+  skills: string[];
+  min_project_budget: number;
+  availability: 'available' | 'part_time' | 'busy';
+  location: string;
+  portfolio_url?: string | null;
+  github_url?: string | null;
+  categories: string[];
+  phone: string;
+  contact_email: string;
+  education: EducationEntry[];
+  experience: ExperienceEntry[];
+  extracurricular: ActivityEntry[];
+  certificates: CertificateEntry[];
+  project_links: ProjectLinkEntry[];
+  onboarded: boolean;
+  /** Sent on the wizard's last step; the server then marks the profile complete. */
+  complete?: boolean;
+}
+
+export interface PublicFreelancerProfile extends FreelancerProfile {
+  id: string;
+  name: string;
+  /** True when phone and email were withheld: they unlock only after the proposal confirmation creates a project. */
+  contact_hidden?: boolean;
 }
