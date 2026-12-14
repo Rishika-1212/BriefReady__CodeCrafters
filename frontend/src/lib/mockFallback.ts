@@ -705,6 +705,17 @@ export const mock = {
       save();
       return out(b);
     },
+    async delete(id: string): Promise<void> {
+      await delay(200);
+      const data = db();
+      const idx = data.briefs.findIndex((x) => x.id === id && isMine(x.owner_id));
+      if (idx === -1) throw new Error('Brief not found');
+      data.briefs.splice(idx, 1);
+      data.tickets.forEach((t) => {
+        if (t.brief_id === id) t.brief_id = '';
+      });
+      save();
+    },
   },
 
   tickets: {

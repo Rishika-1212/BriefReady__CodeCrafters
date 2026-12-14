@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ChevronRight, FolderOpen, Plus } from 'lucide-react';
-import { api } from '../../lib/api';
+import { ChevronRight, FolderOpen, Plus, Trash2 } from 'lucide-react';
+import { api, errorMessage } from '../../lib/api';
 import { useAsync } from '../../lib/hooks';
 import { countItems } from '../../lib/analysis';
 import { formatWhen } from '../../lib/utils';
 import { Button, Card, EmptyState, ErrorNotice, LoadingBlock, Pill, Segmented, StatusBadge } from '../../components/ui/primitives';
+import { Modal } from '../../components/ui/overlays';
+import { useToast } from '../../components/ui/Toast';
 import type { Brief } from '../../types';
 import { STATUS_PILL } from './BriefHome';
 
@@ -19,11 +21,30 @@ function group(b: Brief): Filter {
 
 export default function ProjectsPage() {
   const navigate = useNavigate();
-  const { data, loading, error, reload } = useAsync(() => api.briefs.list(), []);
+  const toast = useToast();
+  const { data, loading, error, reload, setData } = useAsync(() => api.briefs.list(), []);
   const [filter, setFilter] = useState<Filter>('all');
+  const [pendingDelete, setPendingDelete] = useState<Brief | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const rows = useMemo(() => (data ?? []).filter((b) => filter === 'all' || group(b) === filter), [data, filter]);
   const count = (f: Filter) => (data ?? []).filter((b) => f === 'all' || group(b) === f).length;
+
+  async function handleConfirmDelete() {
+    if (!pendingDelete || deleting) return;
+    const target = pendingDelete;
+    setDeleting(true);
+    try {
+      await api.briefs.delete(target.id);
+      setData((prev) => (prev ?? []).filter((item) => item.id !== target.id));
+      setPendingDelete(null);
+      toast.success('Project deleted.');
+    } catch (err) {
+      toast.error(errorMessage(err, 'Could not delete project.'));
+    } finally {
+      setDeleting(false);
+    }
+  }
 
   return (
     <div className="mx-auto max-w-[1100px] px-5 pb-20 pt-8 sm:px-8">
@@ -75,6 +96,19 @@ export default function ProjectsPage() {
                       <div className="flex shrink-0 items-center gap-1.5">
                         {b.is_demo && <Pill tone="neutral">Demo data</Pill>}
                         <Pill tone={pill.tone}>{pill.label}</Pill>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setPendingDelete(b);
+                          }}
+                          aria-label={`Delete ${b.title}`}
+                          title="Delete project"
+                          className="rounded-lg p-1 text-muted-soft transition-colors hover:bg-bad/10 hover:text-bad"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
                       </div>
                     </div>
                     <p className="mt-1 text-xs text-muted-soft">{formatWhen(b.created_at)}</p>
@@ -96,6 +130,29 @@ export default function ProjectsPage() {
           </div>
         )}
       </div>
+
+      <Modal
+        open={Boolean(pendingDelete)}
+        onClose={() => {
+          if (!deleting) setPendingDelete(null);
+        }}
+        title="Delete project?"
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" disabled={deleting} onClick={() => setPendingDelete(null)}>
+              Cancel
+            </Button>
+            <Button variant="danger" loading={deleting} onClick={handleConfirmDelete}>
+              Delete
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-muted">
+          Are you sure you want to permanently delete <span className="font-semibold text-ink">{pendingDelete?.title}</span>? This action cannot be undone.
+        </p>
+      </Modal>
     </div>
   );
 }

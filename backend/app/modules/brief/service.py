@@ -319,3 +319,13 @@ async def patch_brief(brief_id: UUID, user_id: UUID, *, title: str | None = None
     )
     tid = await db.fetchval("select id from tickets where brief_id = $1 order by created_at desc limit 1", brief_id)
     return _row_to_brief_out(updated, tid)
+
+
+async def delete_brief(brief_id: UUID, user_id: UUID) -> None:
+    """Delete a persisted brief owned by `user_id`."""
+    deleted_id = await db.fetchval(
+        "delete from briefs where id = $1 and owner_id = $2 returning id",
+        brief_id, user_id,
+    )
+    if deleted_id is None:
+        raise HTTPException(404, "Brief not found")
