@@ -271,11 +271,15 @@ def _analyze(
     archetype_source = "deterministic"
     if previous is not None and previous.archetype_source == "gemini":
         archetype = previous.archetype
+        archetype_source = "gemini"
     extraction: Optional[GeminiExtraction] = None
 
     try:
-        cls = gemini.classify_archetype(text)
-        archetype, archetype_source = cls.archetype, "gemini"
+        # Skip the extra Gemini classification call when we already have a confident
+        # deterministic match or a previous Gemini-classified archetype.
+        if archetype_source != "gemini" and confidence < 0.5:
+            cls = gemini.classify_archetype(text)
+            archetype, archetype_source = cls.archetype, "gemini"
         extraction = gemini.extract_requirements(text, archetype, get_checklist(archetype), pre, previous)
     except GeminiError as exc:
         logger.warning("Gemini unavailable, degrading to deterministic output: %s", exc)

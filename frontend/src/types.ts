@@ -144,6 +144,17 @@ export type TicketStatus =
   | 'cancelled'
   | 'disputed';
 
+export interface PendingConfirmationProposalSummary {
+  id: string;
+  ticket_id: string;
+  freelancer_id: string;
+  freelancer_name?: string | null;
+  price: number;
+  timeline_days: number;
+  status: string;
+  confirmation_expires_at?: string | null;
+}
+
 export interface Ticket {
   id: string;
   brief_id: string;
@@ -164,6 +175,7 @@ export interface Ticket {
   created_at: string;
   proposals_count: number;
   proposal_count?: number;
+  pending_confirmation_proposal?: PendingConfirmationProposalSummary | null;
   server_id?: string | null;
   brief?: Brief;
   my_proposal?: Proposal | null;

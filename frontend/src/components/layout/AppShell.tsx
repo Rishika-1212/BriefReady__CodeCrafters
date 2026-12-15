@@ -1,13 +1,13 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { Suspense, useEffect, useState, useSyncExternalStore } from 'react';
 import { Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Menu, Sparkles, UserCheck, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { api, getApiMode, subscribeApiMode } from '../../lib/api';
-import { isDemoDataOn, setDemoDataOn } from '../../lib/mockFallback';
+import { api, clearApiCache, getApiMode, subscribeApiMode } from '../../lib/api';
+import { isDemoDataOn, setDemoDataOn, subscribeDemoData } from '../../lib/mockFallback';
 import { ROLE_HOME, canAccessPath, roleLabel, roleSwitchOptions } from '../../lib/roleConfig';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { LeafLogo } from '../Illustrations';
-import { Button, Pill, Segmented, Spinner, Switch } from '../ui/primitives';
+import { Button, LoadingBlock, Pill, Segmented, Spinner, Switch } from '../ui/primitives';
 import { useToast } from '../ui/Toast';
 import type { Role } from '../../types';
 import { Sidebar } from './Sidebar';
@@ -65,10 +65,10 @@ function AppShell() {
     }
   };
 
-  const demoOn = isDemoDataOn();
+  const demoOn = useSyncExternalStore(subscribeDemoData, isDemoDataOn, isDemoDataOn);
   const toggleDemo = (on: boolean) => {
+    clearApiCache();
     setDemoDataOn(on);
-    window.location.reload(); // every screen re-reads its data from the other dataset
   };
 
   const handleUpgradeGuest = async () => {
@@ -149,7 +149,9 @@ function AppShell() {
 
       <main className="lg:pl-[240px]">
         <ErrorBoundary resetKey={`${location.pathname}:${viewRole}`}>
-          <Outlet key={viewRole} />
+          <Suspense fallback={<LoadingBlock />}>
+            <Outlet key={`${viewRole}:${demoOn}`} />
+          </Suspense>
         </ErrorBoundary>
       </main>
     </div>

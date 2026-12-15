@@ -55,6 +55,7 @@ let guestDemoMode = false;
 export function setGuestDemoMode(enabled: boolean): void {
   if (guestDemoMode === enabled) return;
   guestDemoMode = enabled;
+  clearApiCache();
   modeListeners.forEach((listener) => listener());
 }
 
@@ -132,12 +133,22 @@ export function errorMessage(err: unknown, fallback = 'Something went wrong. Ple
   return fallback;
 }
 
+let cachedAccessToken: string | null | undefined = undefined;
+if (supabase) {
+  supabase.auth.onAuthStateChange((_event, session) => {
+    cachedAccessToken = session?.access_token ?? null;
+  });
+}
+
 async function authHeaders(): Promise<Record<string, string>> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (supabase) {
-    const { data } = await supabase.auth.getSession();
-    if (data.session?.access_token) {
-      headers.Authorization = `Bearer ${data.session.access_token}`;
+    if (cachedAccessToken === undefined) {
+      const { data } = await supabase.auth.getSession();
+      cachedAccessToken = data.session?.access_token ?? null;
+    }
+    if (cachedAccessToken) {
+      headers.Authorization = `Bearer ${cachedAccessToken}`;
     }
   }
   return headers;
@@ -153,31 +164,74 @@ function defaultStatusMessage(status: number): string {
   return `Request failed (${status})`;
 }
 
+const inflightGets = new Map<string, Promise<unknown>>();
+const MAX_CACHE_ENTRIES = 80;
+const GET_CACHE_TTL_MS = 15_000;
+const getCache = new Map<string, { data: unknown; expiresAt: number }>();
+
+/** Clear all cached GET responses (call on logout, account switch, or demo mode toggle). */
+export function clearApiCache(): void {
+  getCache.clear();
+  inflightGets.clear();
+}
+
 async function http<T>(method: string, path: string, body?: unknown, extraHeaders?: Record<string, string>): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    method,
-    headers: { ...(await authHeaders()), ...extraHeaders },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
-  if (!res.ok) {
-    let detail = defaultStatusMessage(res.status);
-    try {
-      const data = await res.json();
-      if (typeof data?.detail === 'string') detail = data.detail;
-      else if (Array.isArray(data?.detail)) {
-        detail = data.detail.map((d: { msg?: string }) => d.msg ?? '').filter(Boolean).join('; ') || detail;
-      }
-    } catch {
-      /* ignore non-JSON errors */
+  const isCacheableGet = method === 'GET' && body === undefined && !extraHeaders;
+  if (isCacheableGet) {
+    const cached = getCache.get(path);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.data as T;
     }
-    const retryAfter = res.status === 429 ? parseRetryAfter(res.headers.get('Retry-After')) : null;
-    if (res.status === 429 && detail.startsWith('Request failed')) {
-      detail = retryAfter ? `Too many requests. Please try again in ${retryAfter} seconds.` : 'Too many requests. Please slow down.';
-    }
-    throw new ApiError(res.status, detail, retryAfter);
+    if (cached) getCache.delete(path);
+    const existing = inflightGets.get(path);
+    if (existing) return existing as Promise<T>;
+  } else if (method !== 'GET') {
+    // Any mutation invalidates cached GETs so stale state is never displayed.
+    getCache.clear();
   }
-  if (res.status === 204) return undefined as T;
-  return (await res.json()) as T;
+
+  const run = (async (): Promise<T> => {
+    const res = await fetch(`${API_BASE_URL}${path}`, {
+      method,
+      headers: { ...(await authHeaders()), ...extraHeaders },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    if (!res.ok) {
+      let detail = defaultStatusMessage(res.status);
+      try {
+        const data = await res.json();
+        if (typeof data?.detail === 'string') detail = data.detail;
+        else if (Array.isArray(data?.detail)) {
+          detail = data.detail.map((d: { msg?: string }) => d.msg ?? '').filter(Boolean).join('; ') || detail;
+        }
+      } catch {
+        /* ignore non-JSON errors */
+      }
+      const retryAfter = res.status === 429 ? parseRetryAfter(res.headers.get('Retry-After')) : null;
+      if (res.status === 429 && detail.startsWith('Request failed')) {
+        detail = retryAfter ? `Too many requests. Please try again in ${retryAfter} seconds.` : 'Too many requests. Please slow down.';
+      }
+      throw new ApiError(res.status, detail, retryAfter);
+    }
+    if (res.status === 204) return undefined as T;
+    const json = (await res.json()) as T;
+    if (isCacheableGet) {
+      if (getCache.size >= MAX_CACHE_ENTRIES) {
+        const oldestKey = getCache.keys().next().value;
+        if (oldestKey !== undefined) getCache.delete(oldestKey);
+      }
+      getCache.set(path, { data: json, expiresAt: Date.now() + GET_CACHE_TTL_MS });
+    }
+    return json;
+  })();
+
+  if (isCacheableGet) {
+    inflightGets.set(path, run);
+    void run.finally(() => {
+      if (inflightGets.get(path) === run) inflightGets.delete(path);
+    });
+  }
+  return run;
 }
 
 function normalizeBriefItem(raw: Record<string, unknown>, idx: number, fallbackQuestions: string[] = []): BriefItem {

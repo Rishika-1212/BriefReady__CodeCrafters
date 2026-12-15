@@ -41,7 +41,7 @@ def gemini_ok():
 def test_full_pipeline_blocks_the_hallucination_and_adds_gaps():
     brief = analyze_request(REQUEST, gemini=gemini_ok())
 
-    assert brief.archetype == ProjectArchetype.ECOMMERCE and brief.archetype_source == "gemini"
+    assert brief.archetype == ProjectArchetype.ECOMMERCE and brief.archetype_source == "deterministic"
     assert not brief.degraded
     assert {i.label for i in brief.confirmed} == {"Online cake store", "Razorpay payments", "Loyalty program"}
 

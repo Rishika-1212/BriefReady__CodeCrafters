@@ -9,7 +9,7 @@ const POLL_MS = 60_000;
  * Unread warning count for the signed-in client / freelancer, fetched from the API (not stored locally).
  * Refreshes on `refreshKey` changes (route navigation), when the tab regains focus, after a read, and every minute.
  */
-export function useUnreadWarnings(enabled: boolean, refreshKey?: string): number {
+export function useUnreadWarnings(enabled: boolean): number {
   const [count, setCount] = useState(0);
   const load = useCallback(() => {
     if (!enabled || getApiMode() !== 'live') {
@@ -24,7 +24,7 @@ export function useUnreadWarnings(enabled: boolean, refreshKey?: string): number
 
   useEffect(() => {
     load();
-  }, [load, refreshKey]);
+  }, [load]);
 
   useEffect(() => {
     if (!enabled) return undefined;

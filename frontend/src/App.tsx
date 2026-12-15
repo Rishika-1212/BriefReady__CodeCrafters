@@ -5,10 +5,9 @@ import { RoleGuard } from './components/RoleGuard';
 import { RequireAuth } from './components/layout/AppShell';
 import { LoadingBlock } from './components/ui/primitives';
 import { useAuth } from './context/AuthContext';
-import AuthPage from './features/auth/AuthPage';
-import BriefHome from './features/brief/BriefHome';
-
 // Heavier screens are split out so the first paint stays fast.
+const AuthPage = lazy(() => import('./features/auth/AuthPage'));
+const BriefHome = lazy(() => import('./features/brief/BriefHome'));
 const AnalysisResult = lazy(() => import('./features/brief/AnalysisResult'));
 const ProjectsPage = lazy(() => import('./features/brief/ProjectsPage'));
 const TemplatesPage = lazy(() => import('./features/brief/TemplatesPage'));

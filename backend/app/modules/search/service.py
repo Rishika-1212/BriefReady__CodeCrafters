@@ -270,13 +270,22 @@ def ticket_embedding_text(title: str, brief: dict[str, Any] | None, skills: Sequ
     return "\n".join(p for p in parts if p)[:8000]
 
 
+def _normalize_query(text: str) -> str:
+    return " ".join(text.strip().lower().split())
+
+
 async def embed_query_literal(text: str) -> str | None:
-    key = hashlib.sha256(text.strip().encode()).hexdigest()
+    norm = _normalize_query(text)
+    if not norm:
+        return None
+    client = get_ai_client()
+    model_tag = getattr(client, "embed_model", None) or getattr(client, "model", "") or ""
+    key = hashlib.sha256(f"{model_tag}:{norm}".encode()).hexdigest()
     hit = _query_vectors.get(key)
     if hit:
         return hit["literal"]
     try:
-        vec = validate_embedding(await get_ai_client().embed_text(text, task="query"))
+        vec = validate_embedding(await client.embed_text(text, task="query"))
     except AIEngineError as exc:
         logger.warning("query embedding unavailable, falling back to skill overlap: %s", exc)
         return None

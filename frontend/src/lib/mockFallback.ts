@@ -89,6 +89,14 @@ let cache: DB | null = null;
 let cacheKey = '';
 
 const DEMO_KEY = 'briefready.demoData';
+const demoListeners = new Set<() => void>();
+
+export function subscribeDemoData(listener: () => void): () => void {
+  demoListeners.add(listener);
+  return () => {
+    demoListeners.delete(listener);
+  };
+}
 
 /** Demo data on: the sample client projects, job board and freelancer projects are seeded. Off: the app starts empty. */
 export function isDemoDataOn(): boolean {
@@ -108,6 +116,7 @@ export function setDemoDataOn(on: boolean): void {
   }
   cache = null;
   cacheKey = '';
+  demoListeners.forEach((listener) => listener());
 }
 
 function storageKey(): string {

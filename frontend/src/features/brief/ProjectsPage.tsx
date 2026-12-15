@@ -8,12 +8,12 @@ import { formatINR, formatWhen } from '../../lib/utils';
 import { Button, Card, EmptyState, ErrorNotice, LoadingBlock, Pill, Segmented, StatusBadge } from '../../components/ui/primitives';
 import { Modal } from '../../components/ui/overlays';
 import { useToast } from '../../components/ui/Toast';
-import type { Brief, Proposal, Ticket } from '../../types';
+import type { Brief, PendingConfirmationProposalSummary, Ticket } from '../../types';
 import { STATUS_PILL } from './BriefHome';
 
 interface PendingProjectItem {
   ticket: Ticket;
-  proposal: Proposal;
+  proposal: PendingConfirmationProposalSummary;
 }
 
 function formatRemaining(iso?: string | null): string | null {
@@ -31,16 +31,17 @@ function formatRemaining(iso?: string | null): string | null {
 
 async function fetchPendingProjects(): Promise<PendingProjectItem[]> {
   const tickets = await api.tickets.list({ mine: true });
-  const openTickets = tickets.filter((t) => t.status === 'open');
-  if (openTickets.length === 0) return [];
-  const results = await Promise.all(
-    openTickets.map(async (ticket) => {
-      const proposals = await api.tickets.proposals(ticket.id);
-      const pending = proposals.find((p) => p.status === 'accepted_pending_confirmation');
-      return pending ? { ticket, proposal: pending } : null;
-    }),
-  );
-  return results.filter((x): x is PendingProjectItem => x !== null);
+  return tickets
+    .filter(
+      (t): t is Ticket & { pending_confirmation_proposal: PendingConfirmationProposalSummary } =>
+        t.status === 'open' &&
+        t.pending_confirmation_proposal != null &&
+        t.pending_confirmation_proposal.status === 'accepted_pending_confirmation',
+    )
+    .map((ticket) => ({
+      ticket,
+      proposal: ticket.pending_confirmation_proposal,
+    }));
 }
 
 type Filter = 'all' | 'draft' | 'published' | 'completed';

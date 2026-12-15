@@ -87,6 +87,17 @@ class TicketOut(BaseModel):
     my_proposal: ProposalOut | None = None
 
 
+class PendingConfirmationProposalSummary(BaseModel):
+    id: UUID
+    ticket_id: UUID
+    freelancer_id: UUID
+    freelancer_name: str | None = None
+    price: Money
+    timeline_days: int
+    status: str
+    confirmation_expires_at: datetime | None = None
+
+
 class TicketSummary(BaseModel):
     id: UUID
     owner_id: UUID
@@ -105,6 +116,7 @@ class TicketSummary(BaseModel):
     client_name: str | None = None
     server_id: UUID | None = None
     proposal_count: int = 0
+    pending_confirmation_proposal: PendingConfirmationProposalSummary | None = None
     published_at: datetime | None = None
     created_at: datetime
 

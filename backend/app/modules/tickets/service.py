@@ -275,14 +275,44 @@ async def list_my_tickets(user_id: UUID, status: TicketStatus | None, limit: int
                   t.status, t.published_at, t.created_at, p.full_name as client_name,
                   (select s.id from servers s where s.ticket_id = t.id and s.status <> 'archived' limit 1) as server_id,
                   (select count(*) from proposals pr where pr.ticket_id = t.id)::int as proposal_count,
+                  pcp.id as pcp_id, pcp.ticket_id as pcp_ticket_id, pcp.freelancer_id as pcp_freelancer_id,
+                  pcp.freelancer_name as pcp_freelancer_name, pcp.price as pcp_price,
+                  pcp.timeline_days as pcp_timeline_days, pcp.status as pcp_status,
+                  pcp.confirmation_expires_at as pcp_confirmation_expires_at,
                   count(*) over ()::int as total
              from tickets t
              left join profiles p on p.id = t.owner_id
+             left join lateral (
+                 select pr.id, pr.ticket_id, pr.freelancer_id, fp_prof.full_name as freelancer_name,
+                        pr.price, pr.timeline_days, pr.status, pr.confirmation_expires_at
+                   from proposals pr
+                   left join profiles fp_prof on fp_prof.id = pr.freelancer_id
+                  where pr.ticket_id = t.id
+                    and t.status = 'open'
+                    and pr.status = 'accepted_pending_confirmation'
+                    and (pr.confirmation_expires_at is null or pr.confirmation_expires_at > now())
+                  order by pr.decided_at desc nulls last, pr.created_at desc, pr.id desc
+                  limit 1
+             ) pcp on true
             where t.owner_id = $1 and ($2::text is null or t.status = $2)
             order by t.created_at desc limit $3 offset $4""",
         user_id, status.value if status else None, limit, offset,
     )
-    items = [TicketSummary.model_validate(_enrich_ticket_row(r, include_brief=False)) for r in rows]
+    items = []
+    for r in rows:
+        enriched = _enrich_ticket_row(r, include_brief=False)
+        if r.get("pcp_id") is not None:
+            enriched["pending_confirmation_proposal"] = {
+                "id": r["pcp_id"],
+                "ticket_id": r["pcp_ticket_id"],
+                "freelancer_id": r["pcp_freelancer_id"],
+                "freelancer_name": r["pcp_freelancer_name"],
+                "price": r["pcp_price"],
+                "timeline_days": r["pcp_timeline_days"],
+                "status": r["pcp_status"],
+                "confirmation_expires_at": r["pcp_confirmation_expires_at"],
+            }
+        items.append(TicketSummary.model_validate(enriched))
     return TicketListResponse(items=items, total=rows[0]["total"] if rows else 0, limit=limit, offset=offset)
 
 

@@ -72,7 +72,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const mode = useSyncExternalStore(subscribeApiMode, getApiMode, getApiMode);
 
   const navItems = NAV_BY_ROLE[viewRole] ?? NAV_BY_ROLE.client;
-  const unreadWarnings = useUnreadWarnings(viewRole !== 'admin' && !isAdmin, location.pathname);
+  const unreadWarnings = useUnreadWarnings(viewRole !== 'admin' && !isAdmin);
   const activeRoleLabel = roleLabel(viewRole);
   // Signed-in Supabase accounts are locked to their real role; only guest and local demo sessions may switch views.
   const canSwitchRole = !isAdmin && Boolean(user?.isGuest || user?.is_anonymous || user?.isLocal);

@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, u
 import type { User } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import { resetMockData, setMockUser } from '../lib/mockFallback';
-import { getApiMode, setGuestDemoMode, subscribeApiMode } from '../lib/api';
+import { clearApiCache, getApiMode, setGuestDemoMode, subscribeApiMode } from '../lib/api';
 import { uid } from '../lib/utils';
 import type { AppUser, Role } from '../types';
 
@@ -66,16 +66,26 @@ export function sanitizeStoredUser(u: AppUser | null): AppUser | null {
   return u ? { ...u, role: nonAdminRole(u.role) } : null;
 }
 
+const inflightProfileRoles = new Map<string, Promise<string | null>>();
+
 /** Reads the caller's role from `public.profiles` (RLS-readable, never client-writable). */
 async function fetchProfileRole(userId: string): Promise<string | null> {
   if (!supabase) return null;
-  try {
-    const { data, error } = await supabase.from('profiles').select('role').eq('id', userId).maybeSingle();
-    if (error) return null;
-    return typeof data?.role === 'string' ? data.role : null;
-  } catch {
-    return null;
-  }
+  const existing = inflightProfileRoles.get(userId);
+  if (existing) return existing;
+  const promise = (async () => {
+    try {
+      const { data, error } = await supabase.from('profiles').select('role').eq('id', userId).maybeSingle();
+      if (error) return null;
+      return typeof data?.role === 'string' ? data.role : null;
+    } catch {
+      return null;
+    } finally {
+      inflightProfileRoles.delete(userId);
+    }
+  })();
+  inflightProfileRoles.set(userId, promise);
+  return promise;
 }
 
 /** `admin` is granted only from the verified `profiles` row; `user_metadata.role` can never produce it. */
@@ -149,7 +159,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
 
     const { data: sub } = sb.auth.onAuthStateChange((event, session) => {
-      if (!alive) return;
+      if (!alive || event === 'INITIAL_SESSION') return;
+      if (event === 'SIGNED_OUT' || event === 'SIGNED_IN' || event === 'USER_UPDATED') {
+        clearApiCache();
+      }
       if (session?.user) {
         const sessionUser = session.user;
         if (event === 'SIGNED_IN') resetView(); // a new sign-in never inherits the previous account's view
@@ -274,6 +287,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const signOut = useCallback(async () => {
+    clearApiCache();
     localStorage.removeItem(LOCAL_KEY);
     sessionStorage.removeItem(GUEST_KEY);
     localStorage.removeItem(PENDING_ROLE_KEY);
